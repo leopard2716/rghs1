@@ -50,6 +50,23 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
     }
   });
 
+  app.post("/v1/workspaces/:slug/apply-assistant/reviewed-resume", async (c) => {
+    try {
+      const { service, extension } = await extensionContext(c, "application:create");
+      const input = await parseRequiredJson(
+        c,
+        z.object({
+          profileId: z.string().uuid(),
+          url: z.string().url().max(4000),
+          html: z.string().trim().min(1).max(500000)
+        })
+      );
+      return c.json(await service.attachReviewedResume(extension, input));
+    } catch (error) {
+      return applyAssistantError(c, error);
+    }
+  });
+
   app.get("/v1/apply-assistant/token-context", async (c) => {
     try {
       const token = authTokenFromHeader(c.req.header("authorization"));

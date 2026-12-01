@@ -3,7 +3,7 @@ import { CompanyBlacklistService, blacklistMatches } from "./company-blacklist.s
 import type { AuthUser } from "../../auth/auth.types";
 import { apiError } from "../../errors";
 import type { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
-import { TrackingAccessService, type TrackingContext } from "./tracking-access.service";
+import { TrackingAccessService } from "./tracking-access.service";
 import {
   applicationEligibility,
   calendarDay,
@@ -86,7 +86,7 @@ export class ApplicationRulesService {
   }
   // Read cached results without loading application history. Only missing, invalidated,
   // or cooldown-expired entries invoke the original history matcher.
-  async eligibilityForContext(context: TrackingContext, bidIds: string[]) {
+  async eligibilityForContext(context: { workspace: { id: string } }, bidIds: string[]) {
     const now = new Date();
     const workspaceId = context.workspace.id;
     const [settings, targets, cached, blacklist, priorOpenings] = await Promise.all([

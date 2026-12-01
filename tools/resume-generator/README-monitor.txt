@@ -1,0 +1,1 @@
+Monitoring is integrated into the corrected v0.1.0 package. See README.md. Run start-windows.cmd (or start-chatgpt-monitor.cmd) for ChatGPT with monitoring, and open-ai-logs.cmd to inspect requests. Use start-demo.cmd for a no-AI PDF test. Logs contain sensitive candidate data; keep private.
