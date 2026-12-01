@@ -1,0 +1,47 @@
+# Big Ben Resume Generator 0.2.0
+
+Use the Windows launcher and local profile editor below. After generation, download and review the PDF. Paste the token package from the Big Ben Apply Assistant connection screen into the side panel and click **Attach reviewed resume**. Use the same profile name locally and in Big Ben. The server checks bidder ownership, profile assignment, posting identity, pending status and eligibility. A successful attachment appears in the bid editor. If another resume already exists, review it in the portal. Retrying the same document is safe. Demo PDFs and legacy jobs without provider information cannot be attached. Drive upload is an independent manual option.
+
+To upgrade, stop the local server, replace the application files while retaining your backend/data folder, restart, and reload the extension. Generate a new document for the first attachment.
+
+## Windows installation (Python 3.11+ and Chrome)
+
+1. Extract the ZIP to a private local directory, not a shared cloud folder. Install Python with the Windows `py` launcher if needed.
+2. Double-click `start-windows.cmd`. It creates a virtual environment, installs dependencies and Playwright Chromium, then starts the backend on `127.0.0.1:8765`. Copy the displayed local pairing key into the extension; do not send it to another user. The key changes on restart. The backend is a console application, with a separate native profile editor.
+3. In Chrome, visit `chrome://extensions`, enable Developer mode, select Load unpacked, and choose the extracted `extension` directory. Repeat for each local Chrome profile if desired. Open a normal HTTPS job page, click the extension toolbar icon, paste the local pairing key, and click Connect.
+4. Select a profile, enter company/title/JD, and click Generate resume. The current tab URL is captured automatically. The queue runs one worker; requests survive panel closure and are stored in SQLite. Download when completed. For an explicitly marked **TEST DOCUMENT — NOT A RESUME** without AI usage, start the backend with `start-demo.cmd` instead. The normal launcher uses ChatGPT. Demo generation is local.
+5. Use `edit-profiles.cmd` to save static prompts and style guides locally. Each profile requires both fields for real AI generation. Candidate facts must be accurate and authorized. Review generated content before using it.
+
+Local output: `backend/data/RGHS/[profile]/[MM-DD-YYYY]/[company-role]/[request UUID].pdf` (Central Time). The date is fixed when a job is queued. The `data` directory contains sensitive JDs, prompts, HTML and PDFs; keep it private and back it up selectively. Only OAuth credentials are encrypted with DPAPI; the local database and documents are not encrypted by the app. Use Windows file permissions and disk encryption. Do not run two backend instances against the same data directory. Chrome drafts are stored in session storage, not sent to job sites.
+
+## Experimental local ChatGPT Plus provider (not live-tested)
+
+Use only if eligible and after consent. Run `signin-chatgpt.cmd` (it installs its own dependencies), complete the official browser OAuth flow, and review granted ChatGPT plan usage. It prints the eligible model catalog. It uses PKCE, nonce/state checks, verified OpenAI ID token, granted scopes, a stable host ID, DPAPI-protected credentials, refresh and streamed Responses API completion. No API key, cookies, private web endpoints or conversation automation are used. This preview supports one local ChatGPT registration. The local sign-in and model catalog have not been tested on Windows or with real OpenAI credentials. The `clear-local` command removes local credentials only; use ChatGPT Settings to revoke remote access.
+
+The normal `start-windows.cmd` launcher now starts ChatGPT mode with monitoring enabled and defaults to `gpt-6.2-sol`. It honors an explicitly set `OPENAI_MODEL`. If you prefer manual startup, stop the server, open Command Prompt in `backend`, and run:
+
+```bat
+set RGHS_AI_MODE=chatgpt
+set OPENAI_MODEL=REPLACE_WITH_A_MODEL_SLUG_FROM_THE_CATALOG
+.venv\Scripts\python.exe server.py
+```
+
+Use the new pairing key. The UI reports the active mode; do not expose this service remotely. Manage usage in ChatGPT Settings. Plan limits apply across eligible apps. The service does not store long prompts on OpenAI; each request contains the local static prompt, styling guide and JD. No paid API fallback is automatic. A separate explicit `RGHS_AI_MODE=api` mode uses `OPENAI_API_KEY` and `OPENAI_MODEL` from the local process environment and incurs API charges. Neither live provider was exercised in the container. A failed generation can be retried; already saved HTML is reused for PDF retries.
+
+Official references:
+
+- https://developers.openai.com/siwc/token-sharing-open-source/sign-in
+- https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference
+- https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt
+
+Remotely hosted applications require approval; keep local usage separate until the deployment is authorized. A loopback bind is not a substitute for production-grade security.
+
+## Optional manual Google Drive preview (not live-tested)
+
+Create a Google Cloud desktop OAuth client with Drive API enabled. Download the client JSON to a private location. The separate command uses the `drive.file` scope and writes into `RGHS-preview`, not the real production RGHS tree. Review the PDF first. Example, from `backend`:
+
+```bat
+.venv\Scripts\python.exe drive_upload.py --client "C:\private\google-client.json" --pdf "C:\path\to\reviewed.pdf" --profile Noah --company "Example Co" --title "Engineer"
+```
+
+The default is private. Add `--share` only if the candidate has authorized link access; the script prompts for explicit confirmation and only shares the file, not its parent folder. It returns Drive file ID and available view/download URLs. The folder and file lookup is designed to reject ambiguous matches and reuse a matching content hash. This is a manual staging adapter, not wired into the queue; no live Google test was possible. Drive credentials are protected by DPAPI.

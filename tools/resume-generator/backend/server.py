@@ -1,0 +1,196 @@
+"""Local-only first release. No BigBen mutations or external sharing."""
+import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
+from pathlib import Path
+from contextlib import contextmanager
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+ROOT=Path(__file__).resolve().parent
+DATA=Path(os.environ.get('RGHS_DATA', str(ROOT/'data'))).resolve()
+DATA.mkdir(parents=True,exist_ok=True)
+DB=DATA/'queue.sqlite3'
+PROFILES=DATA/'profiles.json'
+NAMES=('Frank','Leo','Liam','Noah')
+if not PROFILES.exists():
+    PROFILES.write_text(json.dumps({n:{'prompt':'','style':''} for n in NAMES},indent=2),encoding='utf-8')
+TOKEN=secrets.token_urlsafe(32)
+PORT=int(os.getenv('RGHS_PORT','8765'))
+STOP=threading.Event()
+
+@contextmanager
+def db():
+    c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row
+    try:
+        with c: yield c
+    finally: c.close()
+
+def init():
+    with db() as c:
+        c.execute('PRAGMA journal_mode=WAL')
+        c.execute('''CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, idem TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, html TEXT, pdf TEXT, error TEXT, created TEXT NOT NULL)''')
+        if 'provider' not in [row['name'] for row in c.execute('PRAGMA table_info(jobs)')]:
+            c.execute('ALTER TABLE jobs ADD COLUMN provider TEXT')
+        c.execute("UPDATE jobs SET status='queued' WHERE status IN ('generating','rendering')")
+
+def validate(p):
+    if not isinstance(p,dict): raise ValueError('Expected JSON object')
+    keys={'profile':80,'company':240,'title':240,'jd':50000,'url':4000,'idem':100}
+    out={}
+    for k,limit in keys.items():
+        v=p.get(k); 
+        if not isinstance(v,str) or not v.strip() or len(v)>limit: raise ValueError('Invalid '+k)
+        out[k]=v.strip()
+    if out['profile'] not in NAMES: raise ValueError('Unknown profile')
+    u=urlsplit(out['url'])
+    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password: raise ValueError('Invalid URL')
+    return out
+
+def enqueue(p):
+    p=validate(p); data=json.dumps(p,sort_keys=True); i=str(uuid.uuid4())
+    with db() as c:
+        c.execute('INSERT OR IGNORE INTO jobs(id,idem,payload,status,created) VALUES(?,?,?,?,?)',(i,p['idem'],data,'queued',datetime.now(ZoneInfo('America/Chicago')).isoformat()))
+        row=c.execute('SELECT * FROM jobs WHERE idem=?',(p['idem'],)).fetchone()
+        if row['payload']!=data: raise ValueError('Request ID already used for different data')
+        return row['id']
+
+def safe_component(s):
+    s=re.sub(r'[^\w .()-]','_',s,flags=re.UNICODE).strip(' .')[:100] or 'untitled'
+    if s.split('.')[0].upper() in {'CON','PRN','AUX','NUL',*(f'COM{i}' for i in range(1,10)),*(f'LPT{i}' for i in range(1,10))}: s='_'+s
+    return s
+
+def generate(p, monitor=None):
+    # Demo output deliberately contains no invented experience or candidate information.
+    if os.getenv('RGHS_AI_MODE','demo')=='demo':
+        return '<!doctype html><html><head><meta charset="utf-8"><style>body{font:14px Arial;margin:40px;color:#222}h1{font-size:22px}aside{border:2px solid #555;padding:12px}</style></head><body><aside>TEST DOCUMENT — NOT A RESUME — DO NOT SUBMIT</aside><h1>'+html.escape(p['profile'])+'</h1><p>'+html.escape(p['company'])+' — '+html.escape(p['title'])+'</p><p>Local PDF pipeline test. No candidate credentials generated.</p></body></html>'
+    if os.getenv('RGHS_AI_MODE') not in ('api','chatgpt'): raise RuntimeError('Unsupported AI mode')
+    import requests
+    profile=json.loads(PROFILES.read_text(encoding='utf-8'))[p['profile']]
+    if not profile.get('prompt','').strip() or not profile.get('style','').strip(): raise RuntimeError('Configure genuine candidate facts and style first')
+    model=os.environ['OPENAI_MODEL']
+    instructions=profile['prompt'].strip()+'\n\n'+profile['style'].strip()
+    payload={k:p[k] for k in ('company','title','jd')}
+    if os.getenv('RGHS_AI_MODE')=='chatgpt':
+        import chatgpt_auth
+        out=chatgpt_auth.generate(instructions,payload,model,monitor)
+    else:
+        key=os.environ['OPENAI_API_KEY']
+        r=requests.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+key},json={'model':model,'instructions':instructions,'input':json.dumps(payload),'store':False},timeout=180,allow_redirects=False)
+        if r.status_code!=200: raise RuntimeError('AI provider HTTP '+str(r.status_code))
+        b=r.json(); out=''.join(t.get('text','') for x in b.get('output',[]) if x.get('type')=='message' for t in x.get('content',[]) if t.get('type')=='output_text')
+    out=re.sub(r'^\s*```(?:html)?\s*|\s*```\s*$','',out,flags=re.I).strip()
+    if not out or len(out)>250000 or '<html' not in out.lower(): raise RuntimeError('Invalid HTML response')
+    return out
+
+def render(source,path):
+    from playwright.sync_api import sync_playwright
+    from bs4 import BeautifulSoup
+    if len(source)>250000: raise ValueError('HTML exceeds limit')
+    soup=BeautifulSoup(source,'html.parser')
+    for el in soup.find_all(['script','iframe','frame','object','embed','link','base','form','meta','svg','math','video','audio','img','source']): el.decompose()
+    for el in soup.find_all(True):
+        for a in list(el.attrs):
+            if a.lower().startswith('on') or a.lower() in ('src','srcset','href','action','formaction','ping','background','poster','srcdoc'): del el.attrs[a]
+    if not soup.get_text(strip=True): raise ValueError('Empty document')
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temp=path.with_suffix('.tmp.pdf')
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM_PATH') or None)
+        try:
+            context=browser.new_context(java_script_enabled=False,service_workers='block',offline=True)
+            page=context.new_page(); page.route('**/*',lambda route:route.abort())
+            page.set_content(str(soup),wait_until='domcontentloaded',timeout=15000)
+            page.pdf(path=str(temp),format='Letter',print_background=True,prefer_css_page_size=True)
+        finally: browser.close()
+    with temp.open('rb') as f:
+        if f.read(5)!=b'%PDF-': raise RuntimeError('Invalid PDF')
+    os.replace(temp,path)
+
+def update(i,**fields):
+    with db() as c: c.execute('UPDATE jobs SET '+','.join(k+'=?' for k in fields)+' WHERE id=?',(*fields.values(),i))
+
+def run_one():
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE'); row=c.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+        if row is None: return False
+        c.execute("UPDATE jobs SET status='generating',error=NULL WHERE id=?",(row['id'],))
+    i=row['id']; p=json.loads(row['payload']); monitor=None
+    try:
+        if os.getenv('RGHS_MONITOR')=='1' and os.getenv('RGHS_AI_MODE')=='chatgpt' and not row['html']:
+            from ai_monitor import Monitor
+            monitor=Monitor(DATA,i,p)
+            print(f'[AI monitor] {i}: {monitor.path}',flush=True)
+        source=row['html'] or (generate(p,monitor) if monitor else generate(p)); update(i,html=source,status='rendering',provider=row['provider'] if row['html'] else os.getenv('RGHS_AI_MODE','demo'))
+        if monitor: monitor.status('rendering')
+        date=datetime.fromisoformat(row['created']).strftime('%m-%d-%Y')
+        path=DATA/'RGHS'/p['profile']/date/safe_component(p['company']+'-'+p['title'])/(i+'.pdf')
+        render(source,path); update(i,status='completed',pdf=str(path))
+        if monitor: monitor.status('completed',pdf=str(path))
+    except Exception as e:
+        update(i,status='failed',error=type(e).__name__+': '+str(e)[:250])
+        if monitor:
+            try: monitor.status('failed',error_type=type(e).__name__)
+            except OSError: pass
+    return True
+
+def worker():
+    while not STOP.is_set():
+        if not run_one(): STOP.wait(.5)
+
+def public(row):
+    p=json.loads(row['payload']); return {'id':row['id'],'status':row['status'],'profile':p['profile'],'company':p['company'],'title':p['title'],'error':row['error'],'download':f"/api/jobs/{row['id']}/pdf" if row['status']=='completed' else None,'canAttach':row['status']=='completed' and row['provider'] in ('api','chatgpt')}
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def reply(self,status,data):
+        b=json.dumps(data).encode(); self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+    def authorized(self):
+        if self.headers.get('Host')!=f'127.0.0.1:{PORT}' or any(self.headers.get(k) for k in ('X-Forwarded-For','X-Forwarded-Host','Forwarded')):
+            self.reply(403,{'error':'Local access only; remote tunnel unsupported'});return False
+        if not hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+TOKEN):self.reply(401,{'error':'Local pairing required'});return False
+        return True
+    def do_GET(self):
+        if not self.authorized():return
+        if self.path=='/api/health':return self.reply(200,{'mode':'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
+        m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})(/pdf)?',self.path)
+        if not m:return self.reply(404,{'error':'Not found'})
+        with db() as c:row=c.execute('SELECT * FROM jobs WHERE id=?',(m[1],)).fetchone()
+        if row is None:return self.reply(404,{'error':'Not found'})
+        if m[2]:
+            if row['status']!='completed':return self.reply(409,{'error':'Not completed'})
+            b=Path(row['pdf']).read_bytes();self.send_response(200);self.send_header('Content-Type','application/pdf');self.send_header('Content-Disposition','attachment; filename="resume.pdf"');self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b);return
+        self.reply(200,public(row))
+    def do_POST(self):
+        if not self.authorized():return
+        try:
+            attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/attach', self.path)
+            if attachment:
+                from portal import attach
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 32000:
+                    return self.reply(413, {'error': 'Invalid token package size'})
+                package = json.loads(self.rfile.read(size))['package']
+                with db() as c:
+                    row = c.execute('SELECT * FROM jobs WHERE id=?', (attachment[1],)).fetchone()
+                if not row or not public(row)['canAttach']:
+                    return self.reply(409, {'error': 'Generate and review a new resume first.'})
+                return self.reply(200, attach(package, json.loads(row['payload']), row['html']))
+            if self.path=='/api/jobs':
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=250000:return self.reply(413,{'error':'Invalid body size'})
+                i=enqueue(json.loads(self.rfile.read(n)));return self.reply(202,{'id':i})
+            m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/retry',self.path)
+            if m:
+                with db() as c:cur=c.execute("UPDATE jobs SET status='queued',error=NULL WHERE id=? AND status='failed'",(m[1],));changed=cur.rowcount
+                return self.reply(202 if changed else 409,{'retried':bool(changed)})
+            self.reply(404,{'error':'Not found'})
+        except (ValueError,TypeError,KeyError) as e:self.reply(400,{'error':str(e)})
+
+if __name__=='__main__':
+    init();threading.Thread(target=worker,daemon=True).start()
+    print(f'Local test backend: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\nBig Ben attachment requires bidder confirmation. Do not expose via ngrok.',flush=True)
+    server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:STOP.set();server.server_close()

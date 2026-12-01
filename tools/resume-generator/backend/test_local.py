@@ -1,0 +1,81 @@
+import os, tempfile, unittest, subprocess, shutil, json
+from pathlib import Path
+from unittest.mock import patch
+# Separate data store, never touch configured application data.
+TMP=tempfile.TemporaryDirectory();os.environ['RGHS_DATA']=TMP.name;os.environ['RGHS_AI_MODE']='demo'
+import server
+from bigben import resolve_bid, normalized_url, BigBenStaging
+from chatgpt_auth import collect_sse
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        server.init()
+        with server.db() as c:c.execute('DELETE FROM jobs')
+        self.p={'profile':'Noah','company':'Example Co','title':'Test Engineer','jd':'Local sample JD','url':'https://example.com/job/1','idem':'test-1'}
+    def test_queue_idempotency(self):
+        i=server.enqueue(self.p);self.assertEqual(i,server.enqueue(self.p))
+        with self.assertRaises(ValueError):server.enqueue({**self.p,'title':'Different'})
+    def test_invalid_inputs(self):
+        for k,v in [('url','file:///etc/passwd'),('profile','Unknown'),('jd',''),('company','x'*241)]:
+            with self.assertRaises(ValueError):server.enqueue({**self.p,k:v})
+    def test_recovery(self):
+        i=server.enqueue(self.p);server.update(i,status='rendering',html='<html><body>saved</body></html>');server.init()
+        with server.db() as c:r=c.execute('SELECT status,html FROM jobs WHERE id=?',(i,)).fetchone()
+        self.assertEqual(r['status'],'queued');self.assertIn('saved',r['html'])
+    def test_converter_pipeline(self):
+        i=server.enqueue(self.p);self.assertTrue(server.run_one());self.assertFalse(server.run_one())
+        with server.db() as c:r=c.execute('SELECT * FROM jobs WHERE id=?',(i,)).fetchone()
+        self.assertEqual(r['status'],'completed',r['error']);self.assertEqual(Path(r['pdf']).read_bytes()[:5],b'%PDF-')
+        if shutil.which('pdftotext'):
+            txt=subprocess.check_output(['pdftotext',r['pdf'],'-'],text=True);self.assertIn('NOT A RESUME',txt);self.assertIn('Noah',txt)
+    def test_bid_matching(self):
+        r={'id':'1','member_id':'a','profile_ids':['p'],'status':'pending','eligibility':'eligible','url':'https://example.com/job?id=1'}
+        self.assertEqual(resolve_bid([r],'a','p',r['url']+'#apply'),'1')
+        for rows,member,profile,url in [([r],'b','p',r['url']),([r],'a','q',r['url']),([r],'a','p','https://example.com/job?id=2'),([r,{**r,'id':'2'}],'a','p',r['url']),([{**r,'eligibility':'blacklisted'}],'a','p',r['url'])]:
+            with self.assertRaises(ValueError):resolve_bid(rows,member,profile,url)
+    def test_staging_guard(self):
+        with self.assertRaises(ValueError):BigBenStaging('https://rghs1-api-prod.example.com')
+    def test_stream_completion(self):
+        lines=['data: '+json.dumps({'type':'response.output_text.delta','delta':'<html>'}),'data: '+json.dumps({'type':'response.completed'})]
+        self.assertEqual(collect_sse(lines),'<html>')
+        with self.assertRaises(RuntimeError):collect_sse(lines[:1])
+        with self.assertRaises(RuntimeError):collect_sse(['data: '+json.dumps({'type':'response.failed','response':{'error':{'code':'subscription_sharing_usage_limit_exceeded'}}})])
+    def test_http_auth_and_queue(self):
+        import threading, requests
+        http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
+        prior=server.PORT;server.PORT=http.server_port
+        thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
+        url=f'http://127.0.0.1:{server.PORT}'
+        headers={'Authorization':'Bearer '+server.TOKEN}
+        try:
+            self.assertEqual(requests.get(url+'/api/health',timeout=3).status_code,401)
+            self.assertEqual(requests.get(url+'/api/health',headers={**headers,'X-Forwarded-For':'1.2.3.4'},timeout=3).status_code,403)
+            self.assertEqual(requests.get(url+'/api/health',headers=headers,timeout=3).json()['productionWrites'],False)
+            r=requests.post(url+'/api/jobs',headers=headers,json=self.p,timeout=3);self.assertEqual(r.status_code,202)
+            self.assertEqual(requests.get(url+'/api/jobs/'+r.json()['id'],headers=headers,timeout=3).json()['status'],'queued')
+        finally:
+            http.shutdown();http.server_close();server.PORT=prior;thread.join()
+    def test_saved_instructions_only(self):
+        from ai_monitor import Monitor
+        profile={'prompt':'  Saved profile instructions.  ','style':'  Saved style instructions.  '}
+        server.PROFILES.write_text(json.dumps({'Noah':profile}),encoding='utf-8')
+        monitor=Monitor(server.DATA,'sample',self.p)
+        with patch.dict(os.environ,{'RGHS_AI_MODE':'chatgpt','OPENAI_MODEL':'gpt-6.2-sol'}), patch('chatgpt_auth.generate',return_value='<html><body>Sample</body></html>') as provider:
+            server.generate(self.p,monitor)
+        provider.assert_called_once_with('Saved profile instructions.\n\nSaved style instructions.',{'company':self.p['company'],'title':self.p['title'],'jd':self.p['jd']},'gpt-6.2-sol',monitor)
+    def test_monitor_payload_and_stream(self):
+        import chatgpt_auth
+        from ai_monitor import Monitor
+        monitor=Monitor(server.DATA,'monitor-test',self.p)
+        r=unittest.mock.MagicMock();r.status_code=200;r.__enter__.return_value=r
+        r.iter_lines.return_value=iter(['data: '+json.dumps({'type':'response.output_text.delta','delta':'<html>sample</html>'}),'data: '+json.dumps({'type':'response.completed','response':{'usage':{'input_tokens':10,'output_tokens':5}}})])
+        with patch('chatgpt_auth.access_token',return_value='SECRET_NOT_LOGGED'),patch('chatgpt_auth.requests.post',return_value=r) as post:
+            out=chatgpt_auth.generate('Prompt\n\nStyle',{'jd':'Sample JD'},'gpt-6.2-sol',monitor)
+        body=json.loads((monitor.path/'request.json').read_text(encoding='utf-8'))
+        self.assertEqual(body,post.call_args.kwargs['json']);self.assertEqual(body['instructions'],'Prompt\n\nStyle')
+        self.assertEqual(out,(monitor.path/'response.txt').read_text(encoding='utf-8'))
+        self.assertEqual(json.loads((monitor.path/'usage.json').read_text())['input_tokens'],10)
+        for f in monitor.path.iterdir():self.assertNotIn('SECRET_NOT_LOGGED',f.read_text(encoding='utf-8'))
+    def test_path_safety(self):
+        self.assertNotIn('/',server.safe_component('../../test'));self.assertEqual(server.safe_component('CON'),'_CON')
+if __name__=='__main__':unittest.main(verbosity=2)
