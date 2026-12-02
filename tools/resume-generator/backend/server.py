@@ -1,4 +1,5 @@
 """Local-only first release. No BigBen mutations or external sharing."""
+import shutil, tempfile
 import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
 from pathlib import Path
 from contextlib import contextmanager
@@ -59,6 +60,44 @@ def safe_component(s):
     s=re.sub(r'[^\w .()-]','_',s,flags=re.UNICODE).strip(' .')[:100] or 'untitled'
     if s.split('.')[0].upper() in {'CON','PRN','AUX','NUL',*(f'COM{i}' for i in range(1,10)),*(f'LPT{i}' for i in range(1,10))}: s='_'+s
     return s
+
+def download_folder():
+    with db() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS local_settings(name TEXT PRIMARY KEY, value TEXT NOT NULL)')
+        row = c.execute("SELECT value FROM local_settings WHERE name='download_folder'").fetchone()
+    return Path(row['value']) if row else DATA / 'RGHS'
+
+
+def set_download_folder(path):
+    folder = Path(path)
+    if not folder.is_absolute() or not folder.is_dir():
+        raise ValueError('Choose an existing folder.')
+    download_folder()
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO local_settings VALUES ('download_folder', ?)", (str(folder),))
+
+
+def export_pdf(row):
+    job = json.loads(row['payload'])
+    date = datetime.fromisoformat(row['created']).strftime('%m-%d-%Y')
+    company = safe_component(job['company'])[:45].rstrip(' .')
+    title = safe_component(job['title'])[:50].rstrip(' .')
+    folder = download_folder() / safe_component(job['profile']) / date / (company + '-' + title)
+    folder.mkdir(parents=True, exist_ok=True)
+    destination = folder / (row['id'] + '.pdf')
+    source = Path(row['pdf'])
+    if source.resolve() != destination.resolve():
+        with tempfile.NamedTemporaryFile(dir=folder, suffix='.tmp', delete=False) as temp:
+            temporary = Path(temp.name)
+        try:
+            shutil.copyfile(source, temporary)
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    elif not source.is_file():
+        raise FileNotFoundError()
+    return destination
+
 
 def generate(p, monitor=None):
     # Demo output deliberately contains no invented experience or candidate information.
@@ -164,6 +203,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized():return
         try:
+            export = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/export', self.path)
+            if export:
+                with db() as c:
+                    row = c.execute('SELECT * FROM jobs WHERE id=?', (export[1],)).fetchone()
+                if row is None or row['status'] != 'completed':
+                    return self.reply(409, {'error': 'This resume is not ready to download.'})
+                try:
+                    path = export_pdf(row)
+                except OSError:
+                    return self.reply(409, {'error': 'Could not save the organized copy. Check your download folder and retry.'})
+                return self.reply(200, {'path': str(path)})
             attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/attach', self.path)
             if attachment:
                 from portal import attach

@@ -128,16 +128,22 @@ $("form").onsubmit = async (e) => {
   }
 };
 $("download").onclick = async () => {
+  const job = draft.job;
+  const profile = draft.profile;
+  const sequence = epoch;
   try {
-    const b = await (await api("/api/jobs/" + draft.job + "/pdf")).blob();
+    const b = await (await api("/api/jobs/" + job + "/pdf")).blob();
     const u = URL.createObjectURL(b);
     const a = document.createElement("a");
     a.href = u;
-    a.download = "resume-" + draft.profile + ".pdf";
+    a.download = "resume-" + profile + "-" + job + ".pdf";
     a.click();
     setTimeout(() => URL.revokeObjectURL(u), 10000);
+    const receipt = await (await api("/api/jobs/" + job + "/export", { method: "POST" })).json();
+    if (sequence === epoch && draft.job === job)
+      $("status").textContent = "Saved to " + receipt.path;
   } catch (e) {
-    $("status").textContent = e.message;
+    if (sequence === epoch && draft.job === job) $("status").textContent = e.message;
   }
 };
 $("retry").onclick = async () => {
