@@ -57,6 +57,13 @@ async function poll(seq, id) {
       const j = await (await api("/api/jobs/" + id)).json();
       if (seq !== epoch) return;
       $("status").textContent = j.status + (j.error ? " — " + j.error : "");
+      if (j.status === "denied") {
+        $("status").textContent = "Ineligible — denied by this profile’s eligibility rules.";
+        $("download").hidden = true;
+        $("attachment").hidden = true;
+        $("retry").hidden = true;
+        return;
+      }
       if (j.status === "completed") {
         $("download").hidden = false;
         $("attachment").hidden = !j.canAttach;

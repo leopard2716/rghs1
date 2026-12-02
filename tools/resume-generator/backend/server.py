@@ -136,6 +136,8 @@ def generate(p, monitor=None):
         r=requests.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+key},json={'model':model,'instructions':instructions,'input':json.dumps(payload),'store':False},timeout=180,allow_redirects=False)
         if r.status_code!=200: raise RuntimeError('AI provider HTTP '+str(r.status_code))
         b=r.json(); out=''.join(t.get('text','') for x in b.get('output',[]) if x.get('type')=='message' for t in x.get('content',[]) if t.get('type')=='output_text')
+    if out.strip().casefold() == 'deny':
+        return None
     out=re.sub(r'^\s*```(?:html)?\s*|\s*```\s*$','',out,flags=re.I).strip()
     if not out or len(out)>250000 or '<html' not in out.lower(): raise RuntimeError('Invalid HTML response')
     return out
@@ -178,7 +180,12 @@ def run_one():
             from ai_monitor import Monitor
             monitor=Monitor(DATA,i,p)
             print(f'[AI monitor] {i}: {monitor.path}',flush=True)
-        source=row['html'] or (generate(p,monitor) if monitor else generate(p)); update(i,html=source,status='rendering',provider=row['provider'] if row['html'] else os.getenv('RGHS_AI_MODE','demo'))
+        source=row['html'] or (generate(p,monitor) if monitor else generate(p))
+        if source is None:
+            if monitor: monitor.status('denied')
+            update(i,status='denied',html=None,pdf=None,error=None)
+            return True
+        update(i,html=source,status='rendering',provider=row['provider'] if row['html'] else os.getenv('RGHS_AI_MODE','demo'))
         if monitor: monitor.status('rendering')
         date=datetime.fromisoformat(row['created']).strftime('%m-%d-%Y')
         path=DATA/'RGHS'/p['profile']/date/safe_component(p['company']+'-'+p['title'])/(i+'.pdf')

@@ -1,4 +1,4 @@
-# Big Ben Resume Generator 0.2.2
+# Big Ben Resume Generator 0.2.3
 
 Run **edit-profiles.cmd → Choose resume download folder** once per installation. The selection is saved immediately. Clicking **Download PDF** also saves a copy under `<folder>/<profile>/<MM-DD-YYYY>/<company>-<job title>/<profile filename>.pdf`. The date is the generation request's Central date. In edit-profiles.cmd, select a profile, set **Resume PDF filename**, and click **Save profiles**. The default is the profile name followed by “ Resume.pdf”. Different PDF contents sharing a name receive a numbered suffix. Repeated clicks reuse a matching copy. Each tab uses its own generation record. The default folder is `backend/data/RGHS`.
 
