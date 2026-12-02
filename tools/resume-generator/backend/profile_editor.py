@@ -1,10 +1,18 @@
 """Local Windows profile editor; never sends profile data to a service."""
 import json,os,tkinter as tk
-from tkinter import ttk,messagebox
-from server import PROFILES,NAMES
+from tkinter import ttk,messagebox,filedialog
+from server import PROFILES,NAMES,download_folder,set_download_folder
 root=tk.Tk();root.title('RGHS — Local profile settings');root.geometry('850x700')
 data=json.loads(PROFILES.read_text(encoding='utf-8'));selected=tk.StringVar(value=NAMES[0]);current=NAMES[0]
 frm=ttk.Frame(root,padding=16);frm.pack(fill='both',expand=True)
+folder_text = tk.StringVar(value=str(download_folder()))
+def choose_folder():
+    path = filedialog.askdirectory(title='Choose resume download folder', mustexist=True)
+    if path:
+        set_download_folder(path)
+        folder_text.set(path)
+ttk.Button(frm, text='Choose resume download folder…', command=choose_folder).pack(anchor='w')
+ttk.Label(frm, textvariable=folder_text, wraplength=760).pack(anchor='w', pady=(3, 12))
 ttk.Label(frm,text='Profile (use only genuine, authorized candidate information)').pack(anchor='w')
 combo=ttk.Combobox(frm,textvariable=selected,values=NAMES,state='readonly');combo.pack(fill='x',pady=(5,12))
 ttk.Label(frm,text='Verified candidate facts and resume generation prompt').pack(anchor='w');prompt=tk.Text(frm,height=15,wrap='word',undo=True);prompt.pack(fill='both',expand=True,pady=(5,10))

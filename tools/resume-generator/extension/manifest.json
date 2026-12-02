@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RGHS Resume Generator for Big Ben",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "permissions": ["sidePanel", "storage", "tabs"],
   "host_permissions": ["http://127.0.0.1:8765/*"],
   "background": { "service_worker": "worker.js" },
