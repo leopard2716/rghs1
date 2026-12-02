@@ -133,15 +133,20 @@ $("download").onclick = async () => {
   const sequence = epoch;
   try {
     const b = await (await api("/api/jobs/" + job + "/pdf")).blob();
+    let receipt, exportError;
+    try {
+      receipt = await (await api("/api/jobs/" + job + "/export", { method: "POST" })).json();
+    } catch (error) {
+      exportError = error;
+    }
     const u = URL.createObjectURL(b);
     const a = document.createElement("a");
     a.href = u;
-    a.download = "resume-" + profile + "-" + job + ".pdf";
+    a.download = receipt?.filename || profile + " Resume.pdf";
     a.click();
     setTimeout(() => URL.revokeObjectURL(u), 10000);
-    const receipt = await (await api("/api/jobs/" + job + "/export", { method: "POST" })).json();
     if (sequence === epoch && draft.job === job)
-      $("status").textContent = "Saved to " + receipt.path;
+      $("status").textContent = exportError ? exportError.message : "Saved to " + receipt.path;
   } catch (e) {
     if (sequence === epoch && draft.job === job) $("status").textContent = e.message;
   }
