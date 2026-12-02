@@ -1,5 +1,5 @@
 """Local-only first release. No BigBen mutations or external sharing."""
-import shutil, tempfile
+import filecmp, shutil
 import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
 from pathlib import Path
 from contextlib import contextmanager
@@ -77,6 +77,16 @@ def set_download_folder(path):
         c.execute("INSERT OR REPLACE INTO local_settings VALUES ('download_folder', ?)", (str(folder),))
 
 
+export_lock = threading.Lock()
+
+
+def pdf_filename(profile):
+    settings = json.loads(PROFILES.read_text(encoding='utf-8')).get(profile, {})
+    value = settings.get('pdf_filename', '').strip() or profile + ' Resume'
+    stem = re.sub(r'(?:\.pdf)+$', '', value, flags=re.I)
+    return safe_component(stem).rstrip(' .') + '.pdf'
+
+
 def export_pdf(row):
     job = json.loads(row['payload'])
     date = datetime.fromisoformat(row['created']).strftime('%m-%d-%Y')
@@ -84,19 +94,27 @@ def export_pdf(row):
     title = safe_component(job['title'])[:50].rstrip(' .')
     folder = download_folder() / safe_component(job['profile']) / date / (company + '-' + title)
     folder.mkdir(parents=True, exist_ok=True)
-    destination = folder / (row['id'] + '.pdf')
+    filename = pdf_filename(job['profile'])
     source = Path(row['pdf'])
-    if source.resolve() != destination.resolve():
-        with tempfile.NamedTemporaryFile(dir=folder, suffix='.tmp', delete=False) as temp:
-            temporary = Path(temp.name)
-        try:
-            shutil.copyfile(source, temporary)
-            os.replace(temporary, destination)
-        finally:
-            temporary.unlink(missing_ok=True)
-    elif not source.is_file():
-        raise FileNotFoundError()
-    return destination
+    with export_lock, source.open('rb') as original:
+        number = 1
+        while True:
+            name = filename if number == 1 else f'{Path(filename).stem} ({number}).pdf'
+            destination = folder / name
+            try:
+                output = destination.open('xb')
+            except FileExistsError:
+                if filecmp.cmp(source, destination, shallow=False):
+                    return destination
+                number += 1
+                continue
+            try:
+                with output:
+                    shutil.copyfileobj(original, output)
+            except BaseException:
+                destination.unlink(missing_ok=True)
+                raise
+            return destination
 
 
 def generate(p, monitor=None):
@@ -213,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
                     path = export_pdf(row)
                 except OSError:
                     return self.reply(409, {'error': 'Could not save the organized copy. Check your download folder and retry.'})
-                return self.reply(200, {'path': str(path)})
+                return self.reply(200, {'path': str(path), 'filename': path.name})
             attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/attach', self.path)
             if attachment:
                 from portal import attach
