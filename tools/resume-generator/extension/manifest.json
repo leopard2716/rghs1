@@ -1,9 +1,15 @@
 {
   "manifest_version": 3,
   "name": "RGHS Resume Generator for Big Ben",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "permissions": ["sidePanel", "storage", "tabs"],
   "host_permissions": ["http://127.0.0.1:8765/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://rghs1-web-prod.pages.dev/big-ben/*"],
+      "js": ["portal-open.js"]
+    }
+  ],
   "background": { "service_worker": "worker.js" },
   "action": { "default_title": "Open resume generator" },
   "side_panel": { "default_path": "panel.html" }

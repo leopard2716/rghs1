@@ -21,6 +21,8 @@ def update_reviewed_resume(package, job, document, bid_id=None):
     if bid_id is not None:
         path += '/applied'
         payload['bidId'] = bid_id
+    elif job.get('bidId'):
+        payload['bidId'] = job['bidId']
     return call('POST', path, json=payload)
 
 
@@ -30,7 +32,13 @@ def delete_denied_bid(package, job, generation_id):
                 json={'profileId': profile_id, 'url': job['url'], 'generationId': generation_id})
 
 
-def connect(package, job):
+def delete_opened_bid(package, bid_id, url):
+    call = portal_request(package)
+    return call('POST', '/v1/workspaces/big-ben/apply-assistant/opened-bid/delete',
+                json={'bidId': bid_id, 'url': url})
+
+
+def portal_request(package):
     prefix = 'rghs1-apply.'
     try:
         if not isinstance(package, str) or not package.startswith(prefix):
@@ -61,6 +69,11 @@ def connect(package, job):
             raise ValueError(message)
         return response.json()
 
+    return call
+
+
+def connect(package, job):
+    call = portal_request(package)
     context = call('GET', '/v1/apply-assistant/token-context')
     if context['workspace']['slug'] != 'big-ben':
         raise ValueError('Connect with a token issued by Big Ben.')

@@ -35,6 +35,20 @@ def init():
             c.execute('ALTER TABLE jobs ADD COLUMN provider TEXT')
         c.execute("UPDATE jobs SET status='queued' WHERE status IN ('generating','rendering')")
 
+def valid_bid_id(value):
+    return isinstance(value, str) and re.fullmatch(
+        r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', value
+    ) is not None
+
+
+def validate_url(value):
+    if not isinstance(value, str) or len(value) > 4000:
+        raise ValueError('Invalid URL')
+    url = urlsplit(value)
+    if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password:
+        raise ValueError('Invalid URL')
+
+
 def validate(p):
     if not isinstance(p,dict): raise ValueError('Expected JSON object')
     keys={'profile':80,'company':240,'title':240,'jd':50000,'url':4000,'idem':100}
@@ -44,8 +58,11 @@ def validate(p):
         if not isinstance(v,str) or not v.strip() or len(v)>limit: raise ValueError('Invalid '+k)
         out[k]=v.strip()
     if out['profile'] not in NAMES: raise ValueError('Unknown profile')
-    u=urlsplit(out['url'])
-    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password: raise ValueError('Invalid URL')
+    validate_url(out['url'])
+    if 'bidId' in p:
+        if not valid_bid_id(p['bidId']):
+            raise ValueError('Invalid Big Ben job ID')
+        out['bidId'] = p['bidId']
     return out
 
 def enqueue(p):
@@ -239,6 +256,17 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     return self.reply(409, {'error': 'Could not save the organized copy. Check your download folder and retry.'})
                 return self.reply(200, {'path': str(path), 'filename': path.name})
+            if self.path == '/api/opened-bid/delete':
+                from portal import delete_opened_bid
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 40000:
+                    return self.reply(413, {'error': 'Invalid bid request size'})
+                payload = json.loads(self.rfile.read(size))
+                bid_id = payload['bidId']
+                if not valid_bid_id(bid_id):
+                    return self.reply(400, {'error': 'Invalid Big Ben job ID'})
+                validate_url(payload['url'])
+                return self.reply(200, delete_opened_bid(payload['package'], bid_id, payload['url']))
             attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/(attach|mark-applied|delete-denied)', self.path)
             if attachment:
                 from portal import attach, delete_denied_bid, mark_applied
@@ -259,9 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                 job = json.loads(row['payload'])
                 if attachment[2] == 'mark-applied':
                     bid_id = payload.get('bidId')
-                    if not isinstance(bid_id, str) or not re.fullmatch(
-                        r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', bid_id
-                    ):
+                    if not valid_bid_id(bid_id):
                         return self.reply(400, {'error': 'Attach the reviewed resume first.'})
                     return self.reply(200, mark_applied(package, job, row['html'], bid_id))
                 return self.reply(200, attach(package, job, row['html']))

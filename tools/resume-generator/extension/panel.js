@@ -7,6 +7,7 @@ let tabId = null,
   token = "",
   connected = false,
   denied = false,
+  canAttach = false,
   deletionTarget = null,
   epoch = 0;
 async function api(path, options = {}) {
@@ -33,27 +34,29 @@ function formState() {
 }
 function display() {
   denied = false;
+  canAttach = false;
   deletionTarget = null;
   $("confirmDelete").close();
-  $("attachment").hidden = true;
   renderBidActions();
+  $("bidIdField").hidden = !draft.bidId;
+  $("bidId").value = draft.bidId || "";
   for (const k of fields) $(k).value = draft[k] || (k === "profile" ? "Frank" : "");
-  $("generate").disabled = !connected || !!draft.job || !!draft.pending;
   $("download").hidden = true;
   $("retry").hidden = true;
   $("reset").hidden = !draft.job;
   $("status").textContent = draft.job ? "Checking generation…" : "";
 }
 async function load() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab) return;
   const seq = ++epoch;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || seq !== epoch) return;
   const old = await chrome.storage.session.get("tab:" + tab.id);
   if (seq !== epoch) return;
   tabId = tab.id;
   draft = old["tab:" + tab.id] || {};
   if (draft.pending && !draft.job) draft.pending = false;
-  if (!draft.job && !draft.pending && /^https?:/.test(tab.url || "")) draft.url = tab.url;
+  if (!draft.bidId && !draft.job && !draft.pending && /^https?:/.test(tab.url || ""))
+    draft.url = tab.url;
   display();
   if (draft.job && connected) poll(seq, draft.job);
 }
@@ -67,14 +70,13 @@ async function poll(seq, id) {
         $("status").textContent = "Ineligible — denied by this profile’s eligibility rules.";
         $("download").hidden = true;
         denied = true;
-        $("attachment").hidden = false;
         renderBidActions();
         $("retry").hidden = true;
         return;
       }
       if (j.status === "completed") {
         $("download").hidden = false;
-        $("attachment").hidden = !j.canAttach;
+        canAttach = j.canAttach;
         renderBidActions();
         return;
       }
@@ -96,12 +98,11 @@ $("connect").onclick = async () => {
     connected = true;
     await chrome.storage.session.set({ pairing: token });
     $("connection").textContent = "Connected · " + h.ai;
-    await load();
   } catch (e) {
     connected = false;
     $("connection").textContent = e.message;
-    $("generate").disabled = true;
   }
+  await load();
 };
 for (const k of fields)
   $(k).addEventListener("input", () => {
@@ -113,15 +114,15 @@ for (const k of fields)
   });
 $("form").onsubmit = async (e) => {
   e.preventDefault();
-  if (!connected || draft.job || draft.pending) return;
+  if (!connected || draft.job || draft.pending || draft.deletedBid || bidUpdates.has(tabId)) return;
   formState();
   draft.idem = draft.idem || crypto.randomUUID();
   draft.pending = true;
   const seq = epoch,
     id = tabId,
     req = { ...draft };
+  renderBidActions();
   await save();
-  $("generate").disabled = true;
   try {
     const j = await (await api("/api/jobs", { method: "POST", body: JSON.stringify(req) })).json();
     req.job = j.id;
@@ -138,7 +139,7 @@ $("form").onsubmit = async (e) => {
     if (seq === epoch) {
       draft = req;
       $("status").textContent = e.message;
-      $("generate").disabled = false;
+      renderBidActions();
     }
   }
 };
@@ -176,11 +177,11 @@ $("retry").onclick = async () => {
   }
 };
 $("reset").onclick = async () => {
-  if (bidUpdates.has(draft.job)) return;
+  if (bidUpdates.has(tabId)) return;
   if (!confirm("Start a new generation? Existing PDF remains saved locally.")) return;
   delete draft.attached;
   delete draft.appliedAt;
-  delete draft.deletedBid;
+  if (!draft.bidId) delete draft.deletedBid;
   delete draft.job;
   delete draft.idem;
   delete draft.pending;
@@ -190,7 +191,7 @@ $("reset").onclick = async () => {
 };
 chrome.tabs.onActivated.addListener(load);
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (id === tabId && change.url && !draft.job && !draft.pending) load();
+  if (id === tabId && change.url && !draft.bidId && !draft.job && !draft.pending) load();
 });
 (async () => {
   const s = await chrome.storage.session.get("pairing");
@@ -200,18 +201,27 @@ chrome.tabs.onUpdated.addListener((id, change) => {
   } else await load();
 })();
 
+function canDeleteBid() {
+  return !draft.deletedBid && !draft.appliedAt && (draft.bidId ? draft.canDeleteOpened : denied);
+}
+
 function renderBidActions() {
-  const busy = bidUpdates.has(draft.job);
-  $("attach").hidden = denied || !!draft.attached;
+  const busy = bidUpdates.has(tabId);
+  const canDelete = canDeleteBid();
+  $("attachment").hidden = !(canAttach || canDelete || draft.deletedBid || denied);
+  $("attach").hidden = !canAttach || !!draft.attached || !!draft.deletedBid;
   $("attach").disabled = busy;
-  $("markApplied").hidden = denied || !draft.attached || !!draft.appliedAt;
+  $("markApplied").hidden =
+    !canAttach || !draft.attached || !!draft.appliedAt || !!draft.deletedBid;
   $("markApplied").disabled = busy;
-  $("deleteDenied").hidden = !denied || !!draft.deletedBid;
-  $("deleteDenied").disabled = busy;
-  $("portalKey").closest("label").hidden = denied && !!draft.deletedBid;
+  $("deleteDenied").hidden = !canDelete;
+  $("deleteDenied").disabled = busy || !!draft.pending;
+  $("portalKey").closest("label").hidden = !!draft.deletedBid;
   $("reset").disabled = busy;
-  if (denied) {
-    $("receipt").textContent = draft.deletedBid ? "Record deleted from Big Ben" : "";
+  $("generate").disabled =
+    !connected || !!draft.job || !!draft.pending || busy || !!draft.deletedBid;
+  if (draft.deletedBid) {
+    $("receipt").textContent = "Record deleted from Big Ben";
     return;
   }
   $("receipt").textContent = draft.appliedAt
@@ -222,12 +232,21 @@ function renderBidActions() {
 }
 
 async function updateBid(action) {
-  const { job, attached, appliedAt, deletedBid } = draft;
+  const { job, attached, appliedAt, bidId, url } = draft;
   const originalTab = tabId;
   const marking = action === "mark-applied";
-  const deleting = action === "delete-denied";
-  if (!connected || !job || bidUpdates.has(job) || deleting !== denied) return;
-  if (deleting ? deletedBid : appliedAt || marking !== !!attached) return;
+  const deleting = action === "delete";
+  if (bidUpdates.has(originalTab) || draft.pending) return;
+  if (
+    deleting
+      ? !canDeleteBid()
+      : !canAttach || !job || appliedAt || draft.deletedBid || marking !== !!attached
+  )
+    return;
+  if (!connected) {
+    $("receipt").textContent = "Connect the local resume generator first.";
+    return;
+  }
   const portalKey = $("portalKey").value.trim();
   if (!portalKey) {
     $("receipt").textContent = "Paste the token package from Big Ben.";
@@ -245,7 +264,7 @@ async function updateBid(action) {
   )
     return;
 
-  bidUpdates.add(job);
+  bidUpdates.add(originalTab);
   renderBidActions();
   $("receipt").textContent = deleting
     ? "Deleting record…"
@@ -254,10 +273,17 @@ async function updateBid(action) {
       : "Attaching resume…";
   let failure;
   try {
+    const openedBid = deleting && bidId;
+    const path = openedBid
+      ? "/api/opened-bid/delete"
+      : "/api/jobs/" + job + "/" + (deleting ? "delete-denied" : action);
     const result = await (
-      await api("/api/jobs/" + job + "/" + action, {
+      await api(path, {
         method: "POST",
-        body: JSON.stringify({ package: portalKey, bidId: attached })
+        body: JSON.stringify({
+          package: portalKey,
+          ...(openedBid ? { bidId, url } : { bidId: attached })
+        })
       })
     ).json();
     const update = deleting
@@ -267,12 +293,13 @@ async function updateBid(action) {
         : { attached: result.bidId };
     const key = "tab:" + originalTab;
     const state = (await chrome.storage.session.get(key))[key];
-    if (state?.job === job) await chrome.storage.session.set({ [key]: { ...state, ...update } });
+    if (state && state.job === job && state.bidId === bidId)
+      await chrome.storage.session.set({ [key]: { ...state, ...update } });
     if (tabId === originalTab && draft.job === job) Object.assign(draft, update);
   } catch (error) {
     failure = error.message;
   } finally {
-    bidUpdates.delete(job);
+    bidUpdates.delete(originalTab);
     if (tabId === originalTab && draft.job === job) {
       renderBidActions();
       if (failure) $("receipt").textContent = failure;
@@ -289,7 +316,9 @@ $("deleteDenied").onclick = () => {
     $("portalKey").focus();
     return;
   }
-  $("deleteDetails").textContent = `${draft.title} at ${draft.company} · ${draft.profile}`;
+  $("deleteDetails").textContent =
+    `${draft.title} at ${draft.company}` +
+    (draft.bidId ? ` · Big Ben job ID ${draft.bidId}` : ` · ${draft.profile}`);
   deletionTarget = { job: draft.job, tab: tabId };
   const dialog = $("confirmDelete");
   dialog.returnValue = "";
@@ -299,5 +328,5 @@ $("confirmDelete").addEventListener("close", (event) => {
   const target = deletionTarget;
   deletionTarget = null;
   if (event.target.returnValue === "delete" && target?.job === draft.job && target?.tab === tabId)
-    updateBid("delete-denied");
+    updateBid("delete");
 });
