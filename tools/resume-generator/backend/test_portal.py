@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from portal import ORIGIN, attach, mark_applied
+from portal import ORIGIN, attach, delete_denied_bid, mark_applied
 
 
 class PortalTests(unittest.TestCase):
@@ -39,3 +39,14 @@ class PortalTests(unittest.TestCase):
                          ('POST', ORIGIN + '/v1/workspaces/big-ben/apply-assistant/reviewed-resume/applied'))
         self.assertEqual(request.call_args.kwargs['json'],
                          {'bidId': 'b', 'profileId': 'p', 'url': self.job['url'], 'html': 'document'})
+
+    @patch('portal.requests.request')
+    def test_deletes_using_saved_job_url_and_generation_id(self, request):
+        receipt = {'ok': True, 'bidId': 'b'}
+        request.side_effect = [Mock(status_code=200, json=lambda: self.context),
+                               Mock(status_code=200, json=lambda: receipt)]
+        self.assertEqual(delete_denied_bid(self.package, self.job, 'generation'), receipt)
+        self.assertEqual(request.call_args.args,
+                         ('POST', ORIGIN + '/v1/workspaces/big-ben/apply-assistant/denied-resume/delete-bid'))
+        self.assertEqual(request.call_args.kwargs['json'],
+                         {'profileId': 'p', 'url': self.job['url'], 'generationId': 'generation'})

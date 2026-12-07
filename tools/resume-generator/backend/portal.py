@@ -15,6 +15,22 @@ def mark_applied(package, job, document, bid_id):
 
 
 def update_reviewed_resume(package, job, document, bid_id=None):
+    call, profile_id = connect(package, job)
+    path = '/v1/workspaces/big-ben/apply-assistant/reviewed-resume'
+    payload = {'profileId': profile_id, 'url': job['url'], 'html': document}
+    if bid_id is not None:
+        path += '/applied'
+        payload['bidId'] = bid_id
+    return call('POST', path, json=payload)
+
+
+def delete_denied_bid(package, job, generation_id):
+    call, profile_id = connect(package, job)
+    return call('POST', '/v1/workspaces/big-ben/apply-assistant/denied-resume/delete-bid',
+                json={'profileId': profile_id, 'url': job['url'], 'generationId': generation_id})
+
+
+def connect(package, job):
     prefix = 'rghs1-apply.'
     try:
         if not isinstance(package, str) or not package.startswith(prefix):
@@ -51,9 +67,4 @@ def update_reviewed_resume(package, job, document, bid_id=None):
     profiles = [p for p in context['profiles'] if p['name'].strip().casefold() == job['profile'].casefold()]
     if len(profiles) != 1:
         raise ValueError('The local profile must match exactly one Big Ben profile name.')
-    path = '/v1/workspaces/big-ben/apply-assistant/reviewed-resume'
-    payload = {'profileId': profiles[0]['id'], 'url': job['url'], 'html': document}
-    if bid_id is not None:
-        path += '/applied'
-        payload['bidId'] = bid_id
-    return call('POST', path, json=payload)
+    return call, profiles[0]['id']

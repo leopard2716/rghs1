@@ -6,6 +6,8 @@ let tabId = null,
   draft = {},
   token = "",
   connected = false,
+  denied = false,
+  deletionTarget = null,
   epoch = 0;
 async function api(path, options = {}) {
   const r = await fetch(base + path, {
@@ -30,6 +32,9 @@ function formState() {
   for (const k of fields) draft[k] = $(k).value;
 }
 function display() {
+  denied = false;
+  deletionTarget = null;
+  $("confirmDelete").close();
   $("attachment").hidden = true;
   renderBidActions();
   for (const k of fields) $(k).value = draft[k] || (k === "profile" ? "Frank" : "");
@@ -61,7 +66,9 @@ async function poll(seq, id) {
       if (j.status === "denied") {
         $("status").textContent = "Ineligible — denied by this profile’s eligibility rules.";
         $("download").hidden = true;
-        $("attachment").hidden = true;
+        denied = true;
+        $("attachment").hidden = false;
+        renderBidActions();
         $("retry").hidden = true;
         return;
       }
@@ -173,6 +180,7 @@ $("reset").onclick = async () => {
   if (!confirm("Start a new generation? Existing PDF remains saved locally.")) return;
   delete draft.attached;
   delete draft.appliedAt;
+  delete draft.deletedBid;
   delete draft.job;
   delete draft.idem;
   delete draft.pending;
@@ -194,11 +202,18 @@ chrome.tabs.onUpdated.addListener((id, change) => {
 
 function renderBidActions() {
   const busy = bidUpdates.has(draft.job);
-  $("attach").hidden = !!draft.attached;
+  $("attach").hidden = denied || !!draft.attached;
   $("attach").disabled = busy;
-  $("markApplied").hidden = !draft.attached || !!draft.appliedAt;
+  $("markApplied").hidden = denied || !draft.attached || !!draft.appliedAt;
   $("markApplied").disabled = busy;
+  $("deleteDenied").hidden = !denied || !!draft.deletedBid;
+  $("deleteDenied").disabled = busy;
+  $("portalKey").closest("label").hidden = denied && !!draft.deletedBid;
   $("reset").disabled = busy;
+  if (denied) {
+    $("receipt").textContent = draft.deletedBid ? "Record deleted from Big Ben" : "";
+    return;
+  }
   $("receipt").textContent = draft.appliedAt
     ? "Marked as applied in Big Ben"
     : draft.attached
@@ -207,17 +222,19 @@ function renderBidActions() {
 }
 
 async function updateBid(action) {
-  const { job, attached, appliedAt } = draft;
+  const { job, attached, appliedAt, deletedBid } = draft;
   const originalTab = tabId;
   const marking = action === "mark-applied";
-  if (!connected || !job || appliedAt || bidUpdates.has(job) || marking !== !!attached) return;
+  const deleting = action === "delete-denied";
+  if (!connected || !job || bidUpdates.has(job) || deleting !== denied) return;
+  if (deleting ? deletedBid : appliedAt || marking !== !!attached) return;
   const portalKey = $("portalKey").value.trim();
   if (!portalKey) {
     $("receipt").textContent = "Paste the token package from Big Ben.";
     return;
   }
   if (
-    !marking &&
+    action === "attach" &&
     !confirm(
       "Attach the reviewed resume for " +
         draft.profile +
@@ -230,7 +247,11 @@ async function updateBid(action) {
 
   bidUpdates.add(job);
   renderBidActions();
-  $("receipt").textContent = marking ? "Marking as applied…" : "Attaching resume…";
+  $("receipt").textContent = deleting
+    ? "Deleting record…"
+    : marking
+      ? "Marking as applied…"
+      : "Attaching resume…";
   let failure;
   try {
     const result = await (
@@ -239,7 +260,11 @@ async function updateBid(action) {
         body: JSON.stringify({ package: portalKey, bidId: attached })
       })
     ).json();
-    const update = marking ? { appliedAt: result.appliedAt } : { attached: result.bidId };
+    const update = deleting
+      ? { deletedBid: result.bidId }
+      : marking
+        ? { appliedAt: result.appliedAt }
+        : { attached: result.bidId };
     const key = "tab:" + originalTab;
     const state = (await chrome.storage.session.get(key))[key];
     if (state?.job === job) await chrome.storage.session.set({ [key]: { ...state, ...update } });
@@ -257,3 +282,22 @@ async function updateBid(action) {
 
 $("attach").onclick = () => updateBid("attach");
 $("markApplied").onclick = () => updateBid("mark-applied");
+
+$("deleteDenied").onclick = () => {
+  if (!$("portalKey").value.trim()) {
+    $("receipt").textContent = "Paste the token package from Big Ben.";
+    $("portalKey").focus();
+    return;
+  }
+  $("deleteDetails").textContent = `${draft.title} at ${draft.company} · ${draft.profile}`;
+  deletionTarget = { job: draft.job, tab: tabId };
+  const dialog = $("confirmDelete");
+  dialog.returnValue = "";
+  dialog.showModal();
+};
+$("confirmDelete").addEventListener("close", (event) => {
+  const target = deletionTarget;
+  deletionTarget = null;
+  if (event.target.returnValue === "delete" && target?.job === draft.job && target?.tab === tabId)
+    updateBid("delete-denied");
+});

@@ -70,6 +70,34 @@ class Tests(unittest.TestCase):
             self.assertEqual(requests.get(url+'/api/jobs/'+r.json()['id'],headers=headers,timeout=3).json()['status'],'queued')
         finally:
             http.shutdown();http.server_close();server.PORT=prior;thread.join()
+    def test_delete_denied_requires_terminal_denial_and_uses_stored_job(self):
+        import threading
+        import requests
+        job_id = server.enqueue(self.p)
+        http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        prior_port = server.PORT
+        server.PORT = http.server_port
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f'http://127.0.0.1:{server.PORT}/api/jobs/{job_id}/delete-denied'
+            headers = {'Authorization': 'Bearer ' + server.TOKEN}
+            body = {'package': 'test-package', 'url': 'https://wrong.example/'}
+            with patch('portal.delete_denied_bid', return_value={'ok': True, 'bidId': 'bid'}) as delete:
+                self.assertEqual(requests.post(url, headers=headers, json=body, timeout=3).status_code, 409)
+                delete.assert_not_called()
+                server.update(job_id, status='denied')
+                response = requests.post(url, headers=headers, json=body, timeout=3)
+                self.assertEqual(response.json(), {'ok': True, 'bidId': 'bid'})
+                package, job, generation_id = delete.call_args.args
+                self.assertEqual((package, job['url'], job['profile'], generation_id),
+                                 ('test-package', self.p['url'], self.p['profile'], job_id))
+        finally:
+            http.shutdown()
+            http.server_close()
+            server.PORT = prior_port
+            thread.join()
+
     def test_saved_instructions_only(self):
         from ai_monitor import Monitor
         profile={'prompt':'  Saved profile instructions.  ','style':'  Saved style instructions.  '}

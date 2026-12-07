@@ -36,8 +36,18 @@
         >Big Ben extension token<input id="portalKey" type="password" autocomplete="off" /></label
       ><button id="attach" type="button">Attach reviewed resume</button>
       <button id="markApplied" type="button" hidden>Mark as Applied</button>
+      <button id="deleteDenied" type="button" hidden>Delete record from tracking portal</button>
       <p id="receipt" role="status"></p>
     </section>
+    <dialog id="confirmDelete" aria-labelledby="deleteHeading">
+      <form method="dialog">
+        <h2 id="deleteHeading">Delete this Big Ben record?</h2>
+        <p id="deleteDetails"></p>
+        <p>This permanently removes the pending bid from Big Ben.</p>
+        <button value="cancel" autofocus>Cancel</button>
+        <button value="delete">Delete record</button>
+      </form>
+    </dialog>
     <script src="panel.js"></script>
   </body>
 </html>
