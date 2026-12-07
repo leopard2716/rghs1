@@ -728,6 +728,20 @@ export function BidsPage({
                           <div className="record-links">
                             <a
                               href={bid.jobLink}
+                              data-rghs-bid-id={slug === "big-ben" ? bid.id : undefined}
+                              data-rghs-company={bid.company}
+                              data-rghs-title={bid.jobTitle}
+                              data-rghs-profile={
+                                bid.profiles.length === 1 && !bid.profiles[0]?.deletedAt
+                                  ? bid.profiles[0]?.name
+                                  : undefined
+                              }
+                              data-rghs-can-delete={
+                                canDeleteBid(bid) &&
+                                !bid.appliedAt &&
+                                !bid.rejectedAt &&
+                                !bid.expired
+                              }
                               target="_blank"
                               rel="noreferrer"
                               onClick={(event) => event.stopPropagation()}

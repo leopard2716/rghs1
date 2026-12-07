@@ -333,7 +333,7 @@ export class ApplyAssistantService {
 
   async attachReviewedResume(
     context: ExtensionContext,
-    input: { profileId: string; url: string; html: string }
+    input: { profileId: string; url: string; html: string; bidId?: string }
   ) {
     const params = {
       w: context.workspace.id,
@@ -345,7 +345,7 @@ export class ApplyAssistantService {
       Array<{ id: string; updated_at: string; eligibility_version: string }>
     >("resume_bid_matches", params);
     const bid = rows[0];
-    if (!bid || rows.length !== 1)
+    if (!bid || rows.length !== 1 || (input.bidId && bid.id !== input.bidId))
       throw apiError(
         409,
         "Expected one pending bid assigned to you for this profile and job URL.",
@@ -458,6 +458,27 @@ export class ApplyAssistantService {
         409,
         "Could not identify one pending bid assigned to you for this job and profile that can be deleted. Review the record in Big Ben.",
         "denied_bid_unresolved"
+      );
+    return { ok: true, bidId };
+  }
+
+  async deleteOpenedBid(extension: ExtensionContext, input: { bidId: string; url: string }) {
+    const context = await this.access.requireContext(
+      extension.workspace.slug,
+      extension.member.auth_user_id
+    );
+    this.access.requireAnyRole(context, ["admin", "bidder"]);
+    const bidId = await this.supabase.rpc<string | null>("delete_opened_resume_bid", {
+      w: extension.workspace.id,
+      m: extension.member.id,
+      bid: input.bidId,
+      link: input.url
+    });
+    if (!bidId)
+      throw apiError(
+        409,
+        "This bid could not be deleted. Check that it is pending, assigned to you, and has no linked interviews or jobs.",
+        "opened_bid_unavailable"
       );
     return { ok: true, bidId };
   }

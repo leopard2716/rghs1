@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from portal import ORIGIN, attach, delete_denied_bid, mark_applied
+from portal import ORIGIN, attach, delete_denied_bid, delete_opened_bid, mark_applied
 
 
 class PortalTests(unittest.TestCase):
@@ -50,3 +50,20 @@ class PortalTests(unittest.TestCase):
                          ('POST', ORIGIN + '/v1/workspaces/big-ben/apply-assistant/denied-resume/delete-bid'))
         self.assertEqual(request.call_args.kwargs['json'],
                          {'profileId': 'p', 'url': self.job['url'], 'generationId': 'generation'})
+
+    @patch('portal.requests.request')
+    def test_opened_record_deletion_needs_no_generation_or_profile_lookup(self, request):
+        receipt = {'ok': True, 'bidId': 'b'}
+        request.return_value = Mock(status_code=200, json=lambda: receipt)
+        self.assertEqual(delete_opened_bid(self.package, 'b', self.job['url']), receipt)
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args,
+                         ('POST', ORIGIN + '/v1/workspaces/big-ben/apply-assistant/opened-bid/delete'))
+        self.assertEqual(request.call_args.kwargs['json'], {'bidId': 'b', 'url': self.job['url']})
+
+    @patch('portal.requests.request')
+    def test_attachment_preserves_the_opened_bid_id(self, request):
+        request.side_effect = [Mock(status_code=200, json=lambda: self.context),
+                               Mock(status_code=200, json=lambda: {'bidId': 'b'})]
+        attach(self.package, {**self.job, 'bidId': 'b'}, 'document')
+        self.assertEqual(request.call_args.kwargs['json']['bidId'], 'b')

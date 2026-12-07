@@ -58,7 +58,8 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
         z.object({
           profileId: z.string().uuid(),
           url: z.string().url().max(4000),
-          html: z.string().trim().min(1).max(500000)
+          html: z.string().trim().min(1).max(500000),
+          bidId: z.string().uuid().optional()
         })
       );
       return c.json(await service.attachReviewedResume(extension, input));
@@ -97,6 +98,19 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
         })
       );
       return c.json(await service.deleteDeniedResumeBid(extension, input));
+    } catch (error) {
+      return applyAssistantError(c, error);
+    }
+  });
+
+  app.post("/v1/workspaces/:slug/apply-assistant/opened-bid/delete", async (c) => {
+    try {
+      const { service, extension } = await extensionContext(c, "application:create");
+      const input = await parseRequiredJson(
+        c,
+        z.object({ bidId: z.string().uuid(), url: z.string().url().max(4000) })
+      );
+      return c.json(await service.deleteOpenedBid(extension, input));
     } catch (error) {
       return applyAssistantError(c, error);
     }
