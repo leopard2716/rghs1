@@ -32,7 +32,7 @@ function formState() {
 function display() {
   $("attachment").hidden = true;
   renderBidActions();
-  for (const k of fields) $(k).value = draft[k] || (k === "profile" ? "Noah" : "");
+  for (const k of fields) $(k).value = draft[k] || (k === "profile" ? "Frank" : "");
   $("generate").disabled = !connected || !!draft.job || !!draft.pending;
   $("download").hidden = true;
   $("retry").hidden = true;
