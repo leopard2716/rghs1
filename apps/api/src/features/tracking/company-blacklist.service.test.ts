@@ -46,6 +46,23 @@ describe("company blacklists", () => {
     expect(blacklistMatches([global], "F&G Services", ["any"])).toEqual([]);
     expect(blacklistMatches([global], "", [])).toEqual([]);
   });
+  it.each([
+    ["Astrana Health, Inc.", "https://jobs.example.com/astrana-health-senior-engineer"],
+    ["AstranaHealth", "https://jobs.example.com/astrana-health/senior-engineer"],
+    ["Astrana Health", "https://astranahealth.com/careers/123"],
+    ["F&G, Inc.", "https://jobs.example.com/F%26G/senior-engineer"]
+  ])("matches %s in a posting URL with a missing or wrong company", (name, url) => {
+    const scoped = entry(name, "profile-1");
+    expect(blacklistMatches([scoped], "", ["profile-1"], url)).toEqual([scoped]);
+    expect(blacklistMatches([scoped], "Wrong Company", ["profile-2"], url)).toEqual([]);
+  });
+  it.each([
+    "https://jobs.example.com/acmecorpse/123",
+    "https://jobs.example.com/123?utm_source=acme#Acme",
+    "not a valid URL /acme/"
+  ])("ignores partial words, tracking metadata, and invalid URLs (%s)", (url) => {
+    expect(blacklistMatches([entry("Acme")], "Unknown", [], url)).toEqual([]);
+  });
   it("blocks only assigned profiles and catches any matching profile in a multi-profile bid", () => {
     const specific = entry("Acme", "profile-1");
     expect(blacklistMatches([specific], "ACME LLC", ["profile-2"])).toEqual([]);
@@ -129,6 +146,11 @@ describe("company blacklists", () => {
   });
   it("prevents admin and bidder mark-applied writes for a blacklisted company", async () => {
     const { db } = fixture(["admin", "bidder"], [entry("F&G", "profile-1")]);
+    db.select.mockImplementation(async (table) =>
+      table === "bid_records"
+        ? [{ company: "Wrong Company", job_link: "https://jobs.example.com/f%26g/engineer" }]
+        : []
+    );
     vi.spyOn(TrackingAccessService.prototype, "requireOwnedBid").mockResolvedValue({
       company: "F&G"
     } as never);

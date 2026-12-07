@@ -536,7 +536,8 @@ export class TrackingService {
         !blacklistMatches(
           blacklist,
           row.company,
-          row.bid_record_profiles.map((assignment) => assignment.profile_id)
+          row.bid_record_profiles.map((assignment) => assignment.profile_id),
+          row.job_link
         ).length
     );
     const blocked = new Set<string>();
@@ -843,12 +844,14 @@ export class TrackingService {
     if (
       existing.applied_at &&
       (existing.company !== input.company ||
+        existing.job_link !== input.jobLink ||
         input.profileIds.some((id) => !currentProfileIds.has(id)))
     ) {
       await new CompanyBlacklistService(this.supabase).requireAllowed(
         context.workspace.id,
         input.company,
-        input.profileIds
+        input.profileIds,
+        input.jobLink
       );
     }
     const resumeByProfileId = new Map(
@@ -918,7 +921,8 @@ export class TrackingService {
     await new CompanyBlacklistService(this.supabase).requireAllowed(
       context.workspace.id,
       input.company,
-      input.profileIds
+      input.profileIds,
+      input.jobLink
     );
     const assignments = input.profileIds.map((profileId) => ({
       profile_id: profileId,
