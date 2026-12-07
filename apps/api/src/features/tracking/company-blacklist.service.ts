@@ -12,15 +12,49 @@ export type BlacklistEntry = {
   reason: string;
   created_at: string;
 };
-export function blacklistMatches(entries: BlacklistEntry[], company: string, profileIds: string[]) {
-  const key = normalizeCompanyName(company);
-  return key
-    ? entries.filter(
-        (entry) =>
-          companyNamesMatch(entry.company, company) &&
-          (entry.profile_id === null || profileIds.includes(entry.profile_id))
-      )
-    : [];
+function jobUrlCompanySegments(jobLink?: string | null): string[] {
+  if (!jobLink) return [];
+
+  let url: URL;
+  try {
+    url = new URL(jobLink);
+  } catch {
+    return [];
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return [];
+
+  const pathSegments = url.pathname.split("/").map((segment) => {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment;
+    }
+  });
+  return [...url.hostname.replace(/\.$/, "").split(".").slice(0, -1), ...pathSegments]
+    .filter(Boolean)
+    .map((segment) => ` ${normalizeCompanyName(segment)} `);
+}
+
+export function blacklistMatches(
+  entries: BlacklistEntry[],
+  company: string,
+  profileIds: string[],
+  jobLink?: string | null
+) {
+  const segments = jobUrlCompanySegments(jobLink);
+  return entries.filter((entry) => {
+    if (entry.profile_id !== null && !profileIds.includes(entry.profile_id)) return false;
+    if (companyNamesMatch(entry.company, company)) return true;
+    if (isUnknownCompanyName(entry.company) || !segments.length) return false;
+
+    const name = normalizeCompanyName(entry.company);
+    const compactName = name.replace(/ /g, "");
+    if (!compactName) return false;
+
+    // Company slugs can join words or separate them with punctuation.
+    const slug = new RegExp(` ${[...compactName].join(" ?")} `);
+    return segments.some((segment) => slug.test(segment));
+  });
 }
 export class CompanyBlacklistService {
   constructor(private db: SupabaseRestClient) {}
@@ -88,8 +122,13 @@ export class CompanyBlacklistService {
     await this.audit(context.workspace.id, context.member.id, user.id, "removed", entry);
     return { removed: true };
   }
-  async requireAllowed(workspaceId: string, company: string, profileIds: string[]) {
-    const matches = blacklistMatches(await this.entries(workspaceId), company, profileIds);
+  async requireAllowed(
+    workspaceId: string,
+    company: string,
+    profileIds: string[],
+    jobLink?: string | null
+  ) {
+    const matches = blacklistMatches(await this.entries(workspaceId), company, profileIds, jobLink);
     if (matches.length)
       throw apiError(
         409,
@@ -99,7 +138,7 @@ export class CompanyBlacklistService {
   }
   async requireBidAllowed(workspaceId: string, bidId: string) {
     const [bids, profiles] = await Promise.all([
-      this.db.select<{ company: string }>("bid_records", "company", {
+      this.db.select<{ company: string; job_link: string }>("bid_records", "company,job_link", {
         workspace_id: `eq.${workspaceId}`,
         id: `eq.${bidId}`,
         deleted_at: "is.null"
@@ -113,7 +152,8 @@ export class CompanyBlacklistService {
     await this.requireAllowed(
       workspaceId,
       bids[0].company,
-      profiles.map((p) => p.profile_id)
+      profiles.map((p) => p.profile_id),
+      bids[0].job_link
     );
   }
   private async audit(

@@ -95,9 +95,11 @@ export class ApplicationRulesService {
         "cooldown_days,time_zone,company_resets",
         { workspace_id: `eq.${workspaceId}` }
       ),
-      this.db.select<ApplicationRow & { bid_record_profiles: Array<{ profile_id: string }> }>(
+      this.db.select<
+        ApplicationRow & { job_link: string; bid_record_profiles: Array<{ profile_id: string }> }
+      >(
         "bid_records",
-        "id,company,job_title,applied_at,rejected_at,imported_at,expired_at,deleted_at,import_batch_id,import_order,bid_record_profiles(profile_id)",
+        "id,company,job_link,job_title,applied_at,rejected_at,imported_at,expired_at,deleted_at,import_batch_id,import_order,bid_record_profiles(profile_id)",
         { workspace_id: `eq.${workspaceId}`, id: `in.(${bidIds.join(",")})`, deleted_at: "is.null" }
       ),
       this.db.select<{
@@ -215,7 +217,7 @@ export class ApplicationRulesService {
           result.matches.some(
             (match) => match.appliedAt && titleKey(match.jobTitle) === titleKey(row.job_title)
           );
-        const matches = blacklistMatches(blacklist, row.company, profileIds);
+        const matches = blacklistMatches(blacklist, row.company, profileIds, row.job_link);
         return {
           bidId: row.id,
           pending: !row.applied_at && !isExpiredImport(row, now),

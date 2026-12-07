@@ -2070,10 +2070,10 @@ it("rechecks blacklists before deleting a reviewed selection", async () => {
 });
 
 it("excludes current global and assigned-profile blacklists from exports even without cleanup", async () => {
-  const makeRow = (company: string, ids: string[]) => ({
+  const makeRow = (company: string, ids: string[], slug = encodeURIComponent(company)) => ({
     job_title: "Engineer",
     company,
-    job_link: `https://example.com/${encodeURIComponent(company)}`,
+    job_link: `https://example.com/${slug}`,
     bid_record_profiles: ids.map((profile_id) => ({ profile_id }))
   });
   const rows = [
@@ -2081,7 +2081,9 @@ it("excludes current global and assigned-profile blacklists from exports even wi
     makeRow("Acme LLC", ["p1"]),
     makeRow("Acme Inc.", ["p2"]),
     makeRow("Acme", ["p2", "p1"]),
-    makeRow("Allowed", ["p1"])
+    makeRow("Allowed", ["p1"]),
+    makeRow("Wrong Company", ["p1"], "acme-senior-engineer"),
+    makeRow("Another Company", ["p2"], "acme-senior-engineer")
   ];
   let entries = [
     { company: "F&G", company_key: "f and g", profile_id: null },
@@ -2096,9 +2098,9 @@ it("excludes current global and assigned-profile blacklists from exports even wi
     (await service.exportPendingBids("rg-team", { id: authUserId })).records.map(
       (row) => row.company
     )
-  ).toEqual(["Acme Inc.", "Allowed"]);
+  ).toEqual(["Acme Inc.", "Allowed", "Another Company"]);
   entries = [];
-  expect((await service.exportPendingBids("rg-team", { id: authUserId })).records).toHaveLength(5);
+  expect((await service.exportPendingBids("rg-team", { id: authUserId })).records).toHaveLength(7);
 });
 
 it("fails export if blacklist validation is unavailable instead of exporting unchecked jobs", async () => {

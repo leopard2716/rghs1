@@ -757,7 +757,8 @@ export class ApplyAssistantService {
     await new CompanyBlacklistService(this.supabase).requireAllowed(
       context.workspace.id,
       extractedJob.company,
-      [profileId]
+      [profileId],
+      session.page_url
     );
     const selectedResume = selectedResumeVersion(session.resume_versions, input.resumeVersionId);
     const reviewedFieldMap = input.fieldMap ?? session.field_map;
