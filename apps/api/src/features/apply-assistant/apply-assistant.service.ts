@@ -374,6 +374,69 @@ export class ApplyAssistantService {
     return { bidId: bid.id };
   }
 
+  async markReviewedResumeApplied(
+    context: ExtensionContext,
+    input: { bidId: string; profileId: string; url: string; html: string }
+  ) {
+    const [bid] = await this.supabase.select<Pick<BidRecordRow, "applied_at" | "updated_at">>(
+      "bid_records",
+      "applied_at,updated_at",
+      {
+        id: `eq.${input.bidId}`,
+        workspace_id: `eq.${context.workspace.id}`,
+        created_by_member_id: `eq.${context.member.id}`,
+        deleted_at: "is.null"
+      }
+    );
+    const [assignment] = await this.supabase.select<{ resume_html: string | null }>(
+      "bid_record_profiles",
+      "resume_html",
+      {
+        workspace_id: `eq.${context.workspace.id}`,
+        bid_id: `eq.${input.bidId}`,
+        profile_id: `eq.${input.profileId}`
+      }
+    );
+    if (
+      !bid ||
+      !assignment?.resume_html ||
+      assignment.resume_html !== sanitizeResumeHtml(input.html)
+    )
+      throw apiError(
+        409,
+        "The attached resume could not be verified. Review the bid in Big Ben.",
+        "resume_apply_conflict"
+      );
+    if (bid.applied_at) return { appliedAt: bid.applied_at };
+
+    const matches = await this.supabase.rpc<Array<{ id: string; updated_at: string }>>(
+      "resume_bid_matches",
+      { w: context.workspace.id, m: context.member.id, p: input.profileId, link: input.url }
+    );
+    if (
+      matches.length !== 1 ||
+      matches[0]?.id !== input.bidId ||
+      matches[0].updated_at !== bid.updated_at
+    )
+      throw apiError(
+        409,
+        "The attached bid is no longer pending for this job and profile.",
+        "resume_bid_unresolved"
+      );
+
+    const rules = new ApplicationRulesService(this.supabase);
+    const { results } = await rules.eligibilityForContext(context, [input.bidId]);
+    const eligibility = results[0];
+    if (!eligibility?.pending || eligibility.duplicated || eligibility.blacklisted)
+      throw apiError(409, "This bid is no longer eligible.", "resume_bid_ineligible");
+    return rules.markApplied(
+      context.workspace.slug,
+      { id: context.member.auth_user_id },
+      input.bidId,
+      bid.updated_at
+    );
+  }
+
   async extensionTokenContext(tokenValue: string) {
     const context = await this.requireExtensionContextByToken(tokenValue, "apply_assistant:use");
     const [profiles, markets, memberBids] = await Promise.all([
