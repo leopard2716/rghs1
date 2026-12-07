@@ -437,6 +437,31 @@ export class ApplyAssistantService {
     );
   }
 
+  async deleteDeniedResumeBid(
+    extension: ExtensionContext,
+    input: { profileId: string; url: string; generationId: string }
+  ) {
+    const context = await this.access.requireContext(
+      extension.workspace.slug,
+      extension.member.auth_user_id
+    );
+    this.access.requireAnyRole(context, ["admin", "bidder"]);
+    const bidId = await this.supabase.rpc<string | null>("delete_denied_resume_bid", {
+      w: extension.workspace.id,
+      m: extension.member.id,
+      p: input.profileId,
+      link: input.url,
+      request_id: input.generationId
+    });
+    if (!bidId)
+      throw apiError(
+        409,
+        "Could not identify one pending bid assigned to you for this job and profile that can be deleted. Review the record in Big Ben.",
+        "denied_bid_unresolved"
+      );
+    return { ok: true, bidId };
+  }
+
   async extensionTokenContext(tokenValue: string) {
     const context = await this.requireExtensionContextByToken(tokenValue, "apply_assistant:use");
     const [profiles, markets, memberBids] = await Promise.all([

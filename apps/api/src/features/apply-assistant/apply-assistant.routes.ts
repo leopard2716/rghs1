@@ -85,6 +85,23 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
     }
   });
 
+  app.post("/v1/workspaces/:slug/apply-assistant/denied-resume/delete-bid", async (c) => {
+    try {
+      const { service, extension } = await extensionContext(c, "application:create");
+      const input = await parseRequiredJson(
+        c,
+        z.object({
+          profileId: z.string().uuid(),
+          url: z.string().url().max(4000),
+          generationId: z.string().uuid()
+        })
+      );
+      return c.json(await service.deleteDeniedResumeBid(extension, input));
+    } catch (error) {
+      return applyAssistantError(c, error);
+    }
+  });
+
   app.get("/v1/apply-assistant/token-context", async (c) => {
     try {
       const token = authTokenFromHeader(c.req.header("authorization"));

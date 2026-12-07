@@ -1,10 +1,12 @@
-# Big Ben Resume Generator 0.2.4
+# Big Ben Resume Generator 0.2.5
 
 Run **edit-profiles.cmd → Choose resume download folder** once per installation. The selection is saved immediately. Clicking **Download PDF** also saves a copy under `<folder>/<profile>/<MM-DD-YYYY>/<company>-<job title>/<profile filename>.pdf`. The date is the generation request's Central date. In edit-profiles.cmd, select a profile, set **Resume PDF filename**, and click **Save profiles**. The default is the profile name followed by “ Resume.pdf”. Different PDF contents sharing a name receive a numbered suffix. Repeated clicks reuse a matching copy. Each tab uses its own generation record. The default folder is `backend/data/RGHS`.
 
 Use the Windows launcher and local profile editor below. After generation, download and review the PDF. Paste the token package from the Big Ben Apply Assistant connection screen into the side panel and click **Attach reviewed resume**. Use the same profile name locally and in Big Ben. The server checks bidder ownership, profile assignment, posting identity, pending status and eligibility. A successful attachment appears in the bid editor. If another resume already exists, review it in the portal. Retrying the same document is safe. Demo PDFs and legacy jobs without provider information cannot be attached. Drive upload is an independent manual option.
 
 After you submit the application on the job site, click **Mark as Applied**. This button appears after Big Ben confirms the resume attachment and records the application on that same bid. The local server and Big Ben API must both support version 0.2.4’s workflow.
+
+If generation returns `deny`, use **Delete record from tracking portal** and confirm the deletion. Big Ben permanently deletes a single pending bid that matches the saved job URL and profile and is assigned to the connected bidder. Bids with other profiles or linked interviews or jobs require review in Big Ben.
 
 To upgrade, stop the local server, replace the application files while retaining your backend/data folder, restart, and reload the extension. Generate a new document for the first attachment.
 

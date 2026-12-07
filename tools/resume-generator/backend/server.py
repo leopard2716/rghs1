@@ -239,9 +239,9 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     return self.reply(409, {'error': 'Could not save the organized copy. Check your download folder and retry.'})
                 return self.reply(200, {'path': str(path), 'filename': path.name})
-            attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/(attach|mark-applied)', self.path)
+            attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/(attach|mark-applied|delete-denied)', self.path)
             if attachment:
-                from portal import attach, mark_applied
+                from portal import attach, delete_denied_bid, mark_applied
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 32000:
                     return self.reply(413, {'error': 'Invalid token package size'})
@@ -249,6 +249,11 @@ class Handler(BaseHTTPRequestHandler):
                 package = payload['package']
                 with db() as c:
                     row = c.execute('SELECT * FROM jobs WHERE id=?', (attachment[1],)).fetchone()
+                if attachment[2] == 'delete-denied':
+                    if not row or row['status'] != 'denied':
+                        return self.reply(409, {'error': 'Only denied generations can remove a pending bid.'})
+                    job = json.loads(row['payload'])
+                    return self.reply(200, delete_denied_bid(package, job, row['id']))
                 if not row or not public(row)['canAttach']:
                     return self.reply(409, {'error': 'Generate and review a new resume first.'})
                 job = json.loads(row['payload'])
