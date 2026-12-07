@@ -356,7 +356,7 @@ export class ApplicationRulesService {
     await this.invalidateBid(context.workspace.id, bidId);
     return result;
   }
-  async markApplied(slug: string, user: AuthUser, bidId: string) {
+  async markApplied(slug: string, user: AuthUser, bidId: string, expectedUpdatedAt?: string) {
     const context = await this.access.requireContext(slug, user.id);
     this.access.requireRole(context, "bidder");
     const bid = await this.access.requireOwnedBid(context, bidId, "edit");
@@ -377,6 +377,9 @@ export class ApplicationRulesService {
         id: `eq.${bidId}`,
         created_by_member_id: `eq.${context.member.id}`,
         applied_at: "is.null",
+        ...(expectedUpdatedAt
+          ? { updated_at: `eq.${expectedUpdatedAt}`, rejected_at: "is.null" }
+          : {}),
         expired_at: "is.null",
         or: `(imported_at.is.null,imported_at.gte.${centralDayStart()})`,
         deleted_at: "is.null"

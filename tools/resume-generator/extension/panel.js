@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id),
   base = "http://127.0.0.1:8765";
 const fields = ["profile", "company", "title", "url", "jd"];
+const bidUpdates = new Set();
 let tabId = null,
   draft = {},
   token = "",
@@ -30,7 +31,7 @@ function formState() {
 }
 function display() {
   $("attachment").hidden = true;
-  $("receipt").textContent = draft.attached ? "Attached to Big Ben" : "";
+  renderBidActions();
   for (const k of fields) $(k).value = draft[k] || (k === "profile" ? "Noah" : "");
   $("generate").disabled = !connected || !!draft.job || !!draft.pending;
   $("download").hidden = true;
@@ -67,7 +68,7 @@ async function poll(seq, id) {
       if (j.status === "completed") {
         $("download").hidden = false;
         $("attachment").hidden = !j.canAttach;
-        $("attach").disabled = !!draft.attached;
+        renderBidActions();
         return;
       }
       if (j.status === "failed") {
@@ -168,8 +169,10 @@ $("retry").onclick = async () => {
   }
 };
 $("reset").onclick = async () => {
+  if (bidUpdates.has(draft.job)) return;
   if (!confirm("Start a new generation? Existing PDF remains saved locally.")) return;
   delete draft.attached;
+  delete draft.appliedAt;
   delete draft.job;
   delete draft.idem;
   delete draft.pending;
@@ -189,16 +192,32 @@ chrome.tabs.onUpdated.addListener((id, change) => {
   } else await load();
 })();
 
-$("attach").onclick = async () => {
-  const job = draft.job,
-    seq = epoch,
-    originalTab = tabId;
+function renderBidActions() {
+  const busy = bidUpdates.has(draft.job);
+  $("attach").hidden = !!draft.attached;
+  $("attach").disabled = busy;
+  $("markApplied").hidden = !draft.attached || !!draft.appliedAt;
+  $("markApplied").disabled = busy;
+  $("reset").disabled = busy;
+  $("receipt").textContent = draft.appliedAt
+    ? "Marked as applied in Big Ben"
+    : draft.attached
+      ? "Attached to Big Ben"
+      : "";
+}
+
+async function updateBid(action) {
+  const { job, attached, appliedAt } = draft;
+  const originalTab = tabId;
+  const marking = action === "mark-applied";
+  if (!connected || !job || appliedAt || bidUpdates.has(job) || marking !== !!attached) return;
   const portalKey = $("portalKey").value.trim();
   if (!portalKey) {
     $("receipt").textContent = "Paste the token package from Big Ben.";
     return;
   }
   if (
+    !marking &&
     !confirm(
       "Attach the reviewed resume for " +
         draft.profile +
@@ -208,26 +227,33 @@ $("attach").onclick = async () => {
     )
   )
     return;
-  $("attach").disabled = true;
+
+  bidUpdates.add(job);
+  renderBidActions();
+  $("receipt").textContent = marking ? "Marking as applied…" : "Attaching resume…";
+  let failure;
   try {
     const result = await (
-      await api("/api/jobs/" + job + "/attach", {
+      await api("/api/jobs/" + job + "/" + action, {
         method: "POST",
-        body: JSON.stringify({ package: portalKey })
+        body: JSON.stringify({ package: portalKey, bidId: attached })
       })
     ).json();
-    const key = "tab:" + originalTab,
-      state = (await chrome.storage.session.get(key))[key];
-    if (state?.job === job)
-      await chrome.storage.session.set({ [key]: { ...state, attached: result.bidId } });
-    if (seq === epoch && draft.job === job) {
-      draft.attached = result.bidId;
-      $("receipt").textContent = "Attached to Big Ben";
-    }
+    const update = marking ? { appliedAt: result.appliedAt } : { attached: result.bidId };
+    const key = "tab:" + originalTab;
+    const state = (await chrome.storage.session.get(key))[key];
+    if (state?.job === job) await chrome.storage.session.set({ [key]: { ...state, ...update } });
+    if (tabId === originalTab && draft.job === job) Object.assign(draft, update);
   } catch (error) {
-    if (seq === epoch && draft.job === job) {
-      $("receipt").textContent = error.message;
-      $("attach").disabled = false;
+    failure = error.message;
+  } finally {
+    bidUpdates.delete(job);
+    if (tabId === originalTab && draft.job === job) {
+      renderBidActions();
+      if (failure) $("receipt").textContent = failure;
     }
   }
-};
+}
+
+$("attach").onclick = () => updateBid("attach");
+$("markApplied").onclick = () => updateBid("mark-applied");

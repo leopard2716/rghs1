@@ -239,18 +239,27 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     return self.reply(409, {'error': 'Could not save the organized copy. Check your download folder and retry.'})
                 return self.reply(200, {'path': str(path), 'filename': path.name})
-            attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/attach', self.path)
+            attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/(attach|mark-applied)', self.path)
             if attachment:
-                from portal import attach
+                from portal import attach, mark_applied
                 size = int(self.headers.get('Content-Length', '0'))
                 if not 0 < size <= 32000:
                     return self.reply(413, {'error': 'Invalid token package size'})
-                package = json.loads(self.rfile.read(size))['package']
+                payload = json.loads(self.rfile.read(size))
+                package = payload['package']
                 with db() as c:
                     row = c.execute('SELECT * FROM jobs WHERE id=?', (attachment[1],)).fetchone()
                 if not row or not public(row)['canAttach']:
                     return self.reply(409, {'error': 'Generate and review a new resume first.'})
-                return self.reply(200, attach(package, json.loads(row['payload']), row['html']))
+                job = json.loads(row['payload'])
+                if attachment[2] == 'mark-applied':
+                    bid_id = payload.get('bidId')
+                    if not isinstance(bid_id, str) or not re.fullmatch(
+                        r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', bid_id
+                    ):
+                        return self.reply(400, {'error': 'Attach the reviewed resume first.'})
+                    return self.reply(200, mark_applied(package, job, row['html'], bid_id))
+                return self.reply(200, attach(package, job, row['html']))
             if self.path=='/api/jobs':
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=250000:return self.reply(413,{'error':'Invalid body size'})

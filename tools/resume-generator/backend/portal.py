@@ -1,4 +1,4 @@
-"""Attach a locally reviewed document using the bidder's packaged extension token."""
+"""Update Big Ben using the bidder's packaged extension token."""
 import base64
 import json
 import requests
@@ -7,6 +7,14 @@ ORIGIN = 'https://rghs1-api-prod.rghs1.workers.dev'
 
 
 def attach(package, job, document):
+    return update_reviewed_resume(package, job, document)
+
+
+def mark_applied(package, job, document, bid_id):
+    return update_reviewed_resume(package, job, document, bid_id)
+
+
+def update_reviewed_resume(package, job, document, bid_id=None):
     prefix = 'rghs1-apply.'
     try:
         if not isinstance(package, str) or not package.startswith(prefix):
@@ -24,13 +32,16 @@ def attach(package, job, document):
             response = requests.request(method, ORIGIN + path, headers={'Authorization': 'Bearer ' + token},
                                         timeout=25, allow_redirects=False, **kwargs)
         except requests.RequestException as exc:
-            raise ValueError('Big Ben is unreachable. Retry attachment when connected.') from exc
+            raise ValueError('Big Ben is unreachable. Retry when connected.') from exc
         if response.status_code in (401, 403):
             raise ValueError('Reconnect with a valid Big Ben token with application access.')
         if not 200 <= response.status_code < 300:
-            message = 'Big Ben could not complete the attachment.'
+            message = 'Big Ben could not complete the bid update.'
             if response.status_code == 409:
-                message = response.json().get('error', message)
+                try:
+                    message = response.json().get('error', message)
+                except ValueError:
+                    pass
             raise ValueError(message)
         return response.json()
 
@@ -40,5 +51,9 @@ def attach(package, job, document):
     profiles = [p for p in context['profiles'] if p['name'].strip().casefold() == job['profile'].casefold()]
     if len(profiles) != 1:
         raise ValueError('The local profile must match exactly one Big Ben profile name.')
-    return call('POST', '/v1/workspaces/big-ben/apply-assistant/reviewed-resume',
-                json={'profileId': profiles[0]['id'], 'url': job['url'], 'html': document})
+    path = '/v1/workspaces/big-ben/apply-assistant/reviewed-resume'
+    payload = {'profileId': profiles[0]['id'], 'url': job['url'], 'html': document}
+    if bid_id is not None:
+        path += '/applied'
+        payload['bidId'] = bid_id
+    return call('POST', path, json=payload)

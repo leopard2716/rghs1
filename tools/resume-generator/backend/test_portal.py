@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from portal import ORIGIN, attach
+from portal import ORIGIN, attach, mark_applied
 
 
 class PortalTests(unittest.TestCase):
@@ -28,3 +28,14 @@ class PortalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exactly one'):
             attach(self.package, self.job, 'document')
         self.assertEqual(request.call_count, 1)
+
+
+    @patch('portal.requests.request')
+    def test_marks_the_attached_bid_for_the_selected_profile(self, request):
+        request.side_effect = [Mock(status_code=200, json=lambda: self.context),
+                               Mock(status_code=200, json=lambda: {'appliedAt': 'now'})]
+        self.assertEqual(mark_applied(self.package, self.job, 'document', 'b'), {'appliedAt': 'now'})
+        self.assertEqual(request.call_args.args,
+                         ('POST', ORIGIN + '/v1/workspaces/big-ben/apply-assistant/reviewed-resume/applied'))
+        self.assertEqual(request.call_args.kwargs['json'],
+                         {'bidId': 'b', 'profileId': 'p', 'url': self.job['url'], 'html': 'document'})
