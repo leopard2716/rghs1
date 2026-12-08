@@ -983,19 +983,20 @@ export class TrackingService {
   async bulkDeleteBids(slug: string, user: AuthUser, input: BulkBidDeleteInput) {
     const context = await this.access.requireContext(slug, user.id);
     this.access.requireAnyRole(context, ["admin", "bidder"]);
-    const eligible = await this.bulkDeleteCandidates(context, input.filter, input.bidIds);
+    const filter = input.filter ?? {};
+    const eligible = await this.bulkDeleteCandidates(context, filter, input.bidIds);
     const eligibleIds = new Set(eligible.map((row) => row.id));
     if (input.bidIds.some((id) => !eligibleIds.has(id))) {
       throw apiError(
         409,
-        "Some selected bids changed or are no longer eligible. Preview again.",
+        "Some selected bids changed or are no longer eligible. Refresh and select the bids again.",
         "bulk_bid_delete_stale"
       );
     }
     const deleted = await this.supabase.delete<{ id: string }>("bid_records", {
-      ...this.bulkDeleteFilters(context, input.filter),
-      ...(input.filter.duplicatedOnly ? { applied_at: "is.null" } : {}),
-      ...(input.filter.company?.trim()
+      ...this.bulkDeleteFilters(context, filter),
+      ...(filter.duplicatedOnly ? { applied_at: "is.null" } : {}),
+      ...(filter.company?.trim()
         ? {
             company: `in.(${[...new Set(eligible.map((row) => row.company))].map((company) => JSON.stringify(company)).join(",")})`
           }
@@ -1006,15 +1007,15 @@ export class TrackingService {
       await this.audit(context, "tracking.bid.bulk_deleted", deleted[0]!.id, {
         bidIds: deleted.map((row) => row.id),
         count: deleted.length,
-        duplicatedOnly: !!input.filter.duplicatedOnly,
-        company: input.filter.company?.trim() || null,
-        search: input.filter.search || null,
-        memberId: input.filter.memberId,
-        status: input.filter.status,
-        activeOnly: input.filter.activeOnly,
-        profileId: input.filter.profileId,
-        dateFrom: input.filter.dateFrom,
-        dateTo: input.filter.dateTo
+        duplicatedOnly: !!filter.duplicatedOnly,
+        company: filter.company?.trim() || null,
+        search: filter.search || null,
+        memberId: filter.memberId,
+        status: filter.status,
+        activeOnly: filter.activeOnly,
+        profileId: filter.profileId,
+        dateFrom: filter.dateFrom,
+        dateTo: filter.dateTo
       });
     }
     return { deleted: deleted.length, skipped: input.bidIds.length - deleted.length };

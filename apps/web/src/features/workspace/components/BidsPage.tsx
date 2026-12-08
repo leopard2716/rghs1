@@ -27,6 +27,7 @@ import { errorMessage } from "../../../errors";
 import { paths } from "../../../routing/paths";
 import type { AuthSession } from "../../../services/auth.service";
 import {
+  bulkDeleteBids,
   createBid,
   fetchApplicationEligibility,
   fetchPendingBidExport,
@@ -102,6 +103,7 @@ export function BidsPage({
   });
   const [exporting, setExporting] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [checkedBidIds, setCheckedBidIds] = useState<string[]>([]);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [company, setCompany] = useState("");
@@ -219,7 +221,7 @@ export function BidsPage({
     }: {
       bidId: string;
       appliedAt: string;
-      reason: string;
+      reason?: string;
     }) => adminMarkBidApplied(session, slug, bidId, { appliedAt, reason }),
     onMutate: () => queryClient.cancelQueries({ queryKey: ["tracking-bids", slug, memberId] }),
     onSuccess: async (result, { bidId }) => {
@@ -286,6 +288,28 @@ export function BidsPage({
     },
     onSettled: (_data, _error, bidId) => finishBidAction(bidId)
   });
+  const deleteSelectedMutation = useMutation({
+    mutationFn: (bidIds: string[]) => bulkDeleteBids(session, slug, { bidIds }),
+    onSuccess: () => setCheckedBidIds([]),
+    onSettled: async (_result, _error, bidIds) => {
+      try {
+        await refreshAfterBulkDelete();
+      } finally {
+        bidIds.forEach(finishBidAction);
+      }
+    }
+  });
+
+  async function refreshAfterBulkDelete() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["tracking-bids", slug] }),
+      queryClient.invalidateQueries({ queryKey: ["application-eligibility", slug] }),
+      queryClient.invalidateQueries({ queryKey: ["tracking-bid", slug] }),
+      queryClient.invalidateQueries({ queryKey: ["tracking-interviews", slug] }),
+      queryClient.invalidateQueries({ queryKey: ["tracking-dashboard", slug] })
+    ]);
+  }
+
   const companyMatches = useMemo(
     () =>
       matchingCompanyBids(company, [
@@ -323,6 +347,13 @@ export function BidsPage({
         (bidsQuery.data?.canCreateInterview && bid.profiles.some((profile) => !profile.deletedAt))
     )
   );
+  const selectableBids = bidsQuery.isPlaceholderData
+    ? []
+    : (bidsQuery.data?.bids ?? []).filter((bid) => canDeleteBid(bid) && !pendingBidActions[bid.id]);
+  const checkedBids = selectableBids.filter((bid) => checkedBidIds.includes(bid.id));
+  const showSelection = Boolean(bidsQuery.data?.bids.some(canDeleteBid));
+  const columnCount = 7 + Number(showActions) + Number(showSelection);
+  const requiresAdminReason = adminReviewBid?.createdByMemberId !== memberId;
   const bidMutationPending = createMutation.isPending || updateMutation.isPending;
   const bidFormDisabled = bidMutationPending || Boolean(selectedBid);
 
@@ -330,6 +361,10 @@ export function BidsPage({
     setBulkImporting(false);
     setBulkDeleting(false);
   }, [memberId]);
+
+  useEffect(() => {
+    setCheckedBidIds([]);
+  }, [slug, memberId, listQuery]);
 
   useEffect(() => {
     if (!modalBid) {
@@ -533,12 +568,73 @@ export function BidsPage({
               onPageChange={(page) => updateListQuery({ page })}
               onPageSizeChange={(pageSize) => updateListQuery({ pageSize, page: 1 })}
             />
+            {checkedBids.length || deleteSelectedMutation.isPending ? (
+              <button
+                className="secondary-action small danger-action"
+                type="button"
+                disabled={deleteSelectedMutation.isPending}
+                onClick={() => {
+                  if (
+                    !checkedBids.length ||
+                    !window.confirm(
+                      `Permanently delete ${checkedBids.length} selected ${checkedBids.length === 1 ? "bid" : "bids"}? Linked interviews will also be deleted.`
+                    )
+                  )
+                    return;
+                  const ids = checkedBids.map((bid) => bid.id);
+                  if (ids.some((id) => bidActionLocks.current.has(id))) return;
+                  ids.forEach((id) => beginBidAction(id, "delete"));
+                  deleteSelectedMutation.mutate(ids);
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+                {deleteSelectedMutation.isPending
+                  ? "Deleting selected…"
+                  : `Delete selected (${checkedBids.length})`}
+              </button>
+            ) : null}
+            {deleteSelectedMutation.isError ? (
+              <p className="form-error" role="alert">
+                {errorMessage(deleteSelectedMutation.error)}
+              </p>
+            ) : deleteSelectedMutation.data ? (
+              <p role="status">
+                {deleteSelectedMutation.data.deleted} deleted.
+                {deleteSelectedMutation.data.skipped
+                  ? ` ${deleteSelectedMutation.data.skipped} skipped.`
+                  : ""}
+              </p>
+            ) : null}
             <div className="table-wrap">
               <table className="tracking-table tracking-record-table bid-review-table">
                 <thead>
                   <tr>
+                    {showSelection ? (
+                      <th className="tracking-table-select-cell">
+                        <input
+                          type="checkbox"
+                          aria-label="Select deletable bids on this page"
+                          checked={
+                            selectableBids.length > 0 &&
+                            checkedBids.length === selectableBids.length
+                          }
+                          disabled={!selectableBids.length || deleteSelectedMutation.isPending}
+                          ref={(input) => {
+                            if (input)
+                              input.indeterminate =
+                                checkedBids.length > 0 &&
+                                checkedBids.length < selectableBids.length;
+                          }}
+                          onChange={(event) =>
+                            setCheckedBidIds(
+                              event.target.checked ? selectableBids.map((bid) => bid.id) : []
+                            )
+                          }
+                        />
+                      </th>
+                    ) : null}
                     <th>Job</th>
-                    <th>Profiles</th>
+                    <th className="bid-profiles-cell">Profiles</th>
                     <th>Resumes</th>
                     <th>Bidder</th>
                     <th>Bid date</th>
@@ -549,7 +645,7 @@ export function BidsPage({
                 </thead>
                 <tbody>
                   {bidsQuery.isPlaceholderData ? (
-                    <TableLoadingRow colSpan={showActions ? 8 : 7} label="Loading bid results" />
+                    <TableLoadingRow colSpan={columnCount} label="Loading bid results" />
                   ) : bidsQuery.data.bids.length ? (
                     bidsQuery.data.bids.map((bid) => (
                       <tr
@@ -561,12 +657,41 @@ export function BidsPage({
                         tabIndex={0}
                         onClick={() => openBidView(bid)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
+                          if (
+                            event.target === event.currentTarget &&
+                            (event.key === "Enter" || event.key === " ")
+                          ) {
                             event.preventDefault();
                             openBidView(bid);
                           }
                         }}
                       >
+                        {showSelection ? (
+                          <td
+                            className="tracking-table-select-cell"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {canDeleteBid(bid) ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${bid.jobTitle} at ${bid.company}`}
+                                checked={checkedBidIds.includes(bid.id)}
+                                disabled={
+                                  Boolean(pendingBidActions[bid.id]) ||
+                                  deleteSelectedMutation.isPending
+                                }
+                                onChange={(event) => {
+                                  const checked = event.target.checked;
+                                  setCheckedBidIds((current) =>
+                                    checked
+                                      ? [...current, bid.id]
+                                      : current.filter((id) => id !== bid.id)
+                                  );
+                                }}
+                              />
+                            ) : null}
+                          </td>
+                        ) : null}
                         <td>
                           <strong>{bid.jobTitle}</strong>
                           <span>{bid.company}</span>
@@ -580,7 +705,7 @@ export function BidsPage({
                             </details>
                           ) : null}
                         </td>
-                        <td>
+                        <td className="bid-profiles-cell">
                           <div className="profile-tags">
                             {bid.profiles.map((profile) => (
                               <span
@@ -609,7 +734,7 @@ export function BidsPage({
                             ))}
                           </div>
                         </td>
-                        <td>
+                        <td className="bidder-cell">
                           <span>{bid.bidder?.name ?? "Former member"}</span>
                           {bid.appliedRecordedBy &&
                           bid.appliedRecordedBy.id !== bid.createdByMemberId ? (
@@ -681,7 +806,9 @@ export function BidsPage({
                             <button
                               type="button"
                               className="secondary-action small"
-                              disabled={applicationBlocked(bid.id)}
+                              disabled={
+                                Boolean(pendingBidActions[bid.id]) || applicationBlocked(bid.id)
+                              }
                               onClick={(event) => {
                                 event.stopPropagation();
                                 adminApplyMutation.reset();
@@ -800,7 +927,7 @@ export function BidsPage({
                     ))
                   ) : (
                     <tr className="tracking-table-empty-row">
-                      <td colSpan={showActions ? 8 : 7}>No bids match the current view.</td>
+                      <td colSpan={columnCount}>No bids match the current view.</td>
                     </tr>
                   )}
                 </tbody>
@@ -866,7 +993,7 @@ export function BidsPage({
       ) : null}
       {adminReviewBid ? (
         <Modal
-          title="Record application on behalf of bidder"
+          title={requiresAdminReason ? "Record application on behalf of bidder" : "Mark applied"}
           onClose={() => {
             if (!adminApplyMutation.isPending) setAdminReviewBid(null);
           }}
@@ -888,7 +1015,7 @@ export function BidsPage({
                 adminApplyMutation.mutate({
                   bidId: adminReviewBid.id,
                   appliedAt,
-                  reason: String(form.get("reason") ?? "")
+                  reason: requiresAdminReason ? String(form.get("reason") ?? "") : undefined
                 });
             }}
           >
@@ -907,19 +1034,23 @@ export function BidsPage({
                 disabled={adminApplyMutation.isPending}
               />
             </label>
-            <label>
-              Reason / screenshot reference
-              <textarea
-                name="reason"
-                required
-                maxLength={2000}
-                disabled={adminApplyMutation.isPending}
-              />
-            </label>
-            <p>
-              The bidder remains the owner. Your name will be recorded as the person marking this
-              application applied.
-            </p>
+            {requiresAdminReason ? (
+              <>
+                <label>
+                  Reason / screenshot reference
+                  <textarea
+                    name="reason"
+                    required
+                    maxLength={2000}
+                    disabled={adminApplyMutation.isPending}
+                  />
+                </label>
+                <p>
+                  The bidder remains the owner. Your name will be recorded as the person marking
+                  this application applied.
+                </p>
+              </>
+            ) : null}
             {adminReviewError ? <p className="form-error">{adminReviewError}</p> : null}
             {adminApplyMutation.error ? (
               <p className="form-error">{errorMessage(adminApplyMutation.error)}</p>
@@ -1054,15 +1185,7 @@ export function BidsPage({
           members={isAdmin ? bidsQuery.data.filterMembers : undefined}
           isAdmin={isAdmin}
           onClose={() => setBulkDeleting(false)}
-          onDeleted={async () => {
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ["tracking-bids", slug] }),
-              queryClient.invalidateQueries({ queryKey: ["application-eligibility", slug] }),
-              queryClient.invalidateQueries({ queryKey: ["tracking-bid", slug] }),
-              queryClient.invalidateQueries({ queryKey: ["tracking-interviews", slug] }),
-              queryClient.invalidateQueries({ queryKey: ["tracking-dashboard", slug] })
-            ]);
-          }}
+          onDeleted={refreshAfterBulkDelete}
         />
       ) : null}
 

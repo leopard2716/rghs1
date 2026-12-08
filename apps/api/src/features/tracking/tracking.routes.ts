@@ -222,7 +222,7 @@ export function registerTrackingRoutes(app: ApiApp): void {
     zValidator("param", bidRecordParams),
     zValidator(
       "json",
-      z.object({ appliedAt: z.string().datetime(), reason: z.string().trim().min(1).max(2000) })
+      z.object({ appliedAt: z.string().datetime(), reason: z.string().trim().max(2000).optional() })
     ),
     async (c) => {
       try {
