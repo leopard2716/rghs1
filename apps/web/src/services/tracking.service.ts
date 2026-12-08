@@ -1050,7 +1050,7 @@ export async function previewBulkDeleteBids(
 export async function bulkDeleteBids(
   session: AuthSession,
   slug: string,
-  input: { filter: BulkBidDeleteFilter; bidIds: string[] }
+  input: { filter?: BulkBidDeleteFilter; bidIds: string[] }
 ) {
   const response = await authenticatedApiFetch(
     session,
@@ -1187,7 +1187,7 @@ export async function adminMarkBidApplied(
   session: AuthSession,
   slug: string,
   bidId: string,
-  input: { appliedAt: string; reason: string }
+  input: { appliedAt: string; reason?: string }
 ) {
   return parseJson<{ appliedAt: string; recordedAt: string }>(
     await authenticatedApiFetch(

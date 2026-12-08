@@ -71,6 +71,7 @@ describe("BidsPage background refresh", () => {
     expect(markup).toContain("All active statuses");
     expect(markup).toContain('value="expired"');
     expect(markup).toContain("<th>Interviews</th>");
+    expect(markup).toContain('aria-label="Select deletable bids on this page"');
     expect(markup).not.toContain("<th>Market</th>");
     expect(markup).not.toContain("All markets");
     expect(markup).toContain("Acme");
@@ -113,7 +114,9 @@ it("shows the admin recorder below the bidder name in the bidder cell", () => {
       </MemoryRouter>
     </QueryClientProvider>
   );
-  expect(markup).toContain('<td><span>John</span><span title="Marked applied by Joe');
+  expect(markup).toContain(
+    '<td class="bidder-cell"><span>John</span><span title="Marked applied by Joe'
+  );
   expect(markup).toContain(">Joe</span></td>");
   expect(markup).not.toContain("Imported:");
 });

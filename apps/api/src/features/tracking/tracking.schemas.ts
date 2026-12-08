@@ -358,7 +358,7 @@ export const bulkBidDeleteFilter = bidListQuery
   );
 
 export const bulkBidDeleteInput = z.object({
-  filter: bulkBidDeleteFilter,
+  filter: bulkBidDeleteFilter.optional(),
   bidIds: z
     .array(z.string().uuid())
     .min(1)

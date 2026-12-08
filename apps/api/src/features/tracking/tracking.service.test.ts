@@ -1542,6 +1542,22 @@ describe("Bulk bid deletion", () => {
     expect(db.delete).not.toHaveBeenCalled();
   });
 
+  it("deletes only the checked bids across bidders when selected by an admin", async () => {
+    const { service, db, bids } = bulkDeleteFixture("admin");
+    const untouchedId = bids[2]!.id;
+    expect(
+      await service.bulkDeleteBids(
+        "rg-team",
+        { id: authUserId },
+        {
+          bidIds: [recordId, bids[1]!.id]
+        }
+      )
+    ).toEqual({ deleted: 2, skipped: 0 });
+    expect(bids.map((bid) => bid.id)).toEqual([untouchedId]);
+    expect(db.delete).toHaveBeenCalledTimes(1);
+  });
+
   it("rechecks profile assignment after preview", async () => {
     const { service, db, assignments } = bulkDeleteFixture();
     await service.previewBulkDeleteBids("rg-team", { id: authUserId }, bulkFilter);

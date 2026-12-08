@@ -247,3 +247,31 @@ it("passes the actual admin identity and workspace to the atomic correction RPC"
     })
   );
 });
+
+it("lets an admin record their own submission without a reason", async () => {
+  const { service, db } = fixture(["admin"]);
+  vi.spyOn(TrackingAccessService.prototype, "requireOwnedBid").mockResolvedValue({
+    created_by_member_id: "member"
+  } as Awaited<ReturnType<TrackingAccessService["requireOwnedBid"]>>);
+  await service.adminMarkApplied("team", { id: "user" }, "bid", {
+    appliedAt: "2026-01-01T12:00:00Z"
+  });
+  expect(db.rpc).toHaveBeenCalledWith(
+    "admin_record_bid_application",
+    expect.objectContaining({ p_actor_member_id: "member", p_reason: null })
+  );
+});
+
+it("requires a nonblank reason when an admin records another bidder's submission", async () => {
+  const { service, db } = fixture(["admin"]);
+  vi.spyOn(TrackingAccessService.prototype, "requireOwnedBid").mockResolvedValue({
+    created_by_member_id: "other"
+  } as Awaited<ReturnType<TrackingAccessService["requireOwnedBid"]>>);
+  await expect(
+    service.adminMarkApplied("team", { id: "user" }, "bid", {
+      appliedAt: "2026-01-01T12:00:00Z",
+      reason: "   "
+    })
+  ).rejects.toMatchObject({ status: 400 });
+  expect(db.rpc).not.toHaveBeenCalled();
+});

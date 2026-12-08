@@ -350,13 +350,24 @@ export class ApplicationRulesService {
     slug: string,
     user: AuthUser,
     bidId: string,
-    input: { appliedAt: string; reason: string }
+    input: { appliedAt: string; reason?: string }
   ) {
     const context = await this.access.requireContext(slug, user.id);
     this.access.requireRole(context, "admin");
     if (Date.parse(input.appliedAt) > Date.now())
       throw apiError(400, "Application time cannot be in the future.", "invalid_applied_at");
     await new CompanyBlacklistService(this.db).requireBidAllowed(context.workspace.id, bidId);
+    const reason = input.reason?.trim();
+    if (!reason) {
+      const bid = await this.access.requireOwnedBid(context, bidId, "edit");
+      if (bid.created_by_member_id !== context.member.id) {
+        throw apiError(
+          400,
+          "Enter a reason or screenshot reference when recording another bidder’s application.",
+          "admin_application_reason_required"
+        );
+      }
+    }
     const result = await this.db.rpc<{ appliedAt: string; recordedAt: string }>(
       "admin_record_bid_application",
       {
@@ -365,7 +376,7 @@ export class ApplicationRulesService {
         p_actor_id: user.id,
         p_actor_member_id: context.member.id,
         p_applied_at: input.appliedAt,
-        p_reason: input.reason
+        p_reason: reason || null
       }
     );
     await this.invalidateBid(context.workspace.id, bidId);
