@@ -86,10 +86,22 @@ export class ApplicationRulesService {
   }
   // Read cached results without loading application history. Only missing, invalidated,
   // or cooldown-expired entries invoke the original history matcher.
-  async eligibilityForContext(context: { workspace: { id: string } }, bidIds: string[]) {
+  async eligibilityForContext(
+    context: { workspace: { id: string } },
+    bidIds: string[],
+    correction?: { bidId: string; company?: string; job_title?: string }
+  ) {
+    const withCorrectedDetails = <T extends ApplicationRow>(row: T): T =>
+      correction?.bidId === row.id
+        ? {
+            ...row,
+            company: correction.company ?? row.company,
+            job_title: correction.job_title ?? row.job_title
+          }
+        : row;
     const now = new Date();
     const workspaceId = context.workspace.id;
-    const [settings, targets, cached, blacklist, priorOpenings] = await Promise.all([
+    const [settings, storedTargets, cached, blacklist, priorOpenings] = await Promise.all([
       this.db.select<{ cooldown_days: number; time_zone: string; company_resets?: CompanyReset[] }>(
         "workspace_application_rules",
         "cooldown_days,time_zone,company_resets",
@@ -121,6 +133,7 @@ export class ApplicationRulesService {
         { p_workspace_id: workspaceId, p_bid_ids: bidIds }
       )
     ]);
+    const targets = storedTargets.map(withCorrectedDetails);
     const rules = settings.length
       ? {
           cooldownDays: settings[0]!.cooldown_days,
@@ -146,6 +159,7 @@ export class ApplicationRulesService {
       if (!profiles.length) return false;
       const entry = byCache.get(row.id);
       if (
+        correction?.bidId === row.id ||
         !entry?.profile_ids ||
         !entry.company_keys ||
         entry.profile_ids.length !== profiles.length ||
@@ -166,7 +180,7 @@ export class ApplicationRulesService {
         p_workspace_id: workspaceId,
         p_bid_ids: misses.map((row) => row.id)
       });
-      const snapshots = data.targets.flatMap((row) => {
+      const snapshots = data.targets.map(withCorrectedDetails).flatMap((row) => {
         const profileIds = data.assignments
           .filter((link) => link.bid_id === row.id)
           .map((link) => link.profile_id)
@@ -176,6 +190,7 @@ export class ApplicationRulesService {
         profilesByBid.set(row.id, profileIds);
         const result = applicationEligibility(row, data.history, data.assignments, rules, now);
         resolved.set(row.id, result);
+        if (correction?.bidId === row.id) return [];
         // A future cooldown boundary can change the answer even without a write.
         const expirations = result.matches
           .filter((match) => match.blocks && match.appliedAt)

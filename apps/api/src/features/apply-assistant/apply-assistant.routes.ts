@@ -29,6 +29,11 @@ type ApiApp = Hono<{
   Variables: ApiVariables;
 }>;
 
+const jobDetailCorrection = z.object({
+  from: z.string().trim().min(1).max(240),
+  to: z.string().trim().min(2).max(180)
+});
+
 export function registerApplyAssistantRoutes(app: ApiApp): void {
   app.post("/v1/workspaces/:slug/apply-assistant/connect", async (c) => {
     try {
@@ -59,7 +64,13 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
           profileId: z.string().uuid(),
           url: z.string().url().max(4000),
           html: z.string().trim().min(1).max(500000),
-          bidId: z.string().uuid().optional()
+          bidId: z.string().uuid().optional(),
+          corrections: z
+            .object({
+              company: jobDetailCorrection.optional(),
+              jobTitle: jobDetailCorrection.optional()
+            })
+            .optional()
         })
       );
       return c.json(await service.attachReviewedResume(extension, input));

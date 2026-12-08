@@ -23,6 +23,16 @@ def update_reviewed_resume(package, job, document, bid_id=None):
         payload['bidId'] = bid_id
     elif job.get('bidId'):
         payload['bidId'] = job['bidId']
+        corrections = {
+            field: {'from': job[original], 'to': job[local]}
+            for field, local, original in (
+                ('company', 'company', 'originalCompany'),
+                ('jobTitle', 'title', 'originalTitle'),
+            )
+            if job.get(original) and job[original] != job[local]
+        }
+        if corrections:
+            payload['corrections'] = corrections
     return call('POST', path, json=payload)
 
 
@@ -61,7 +71,7 @@ def portal_request(package):
             raise ValueError('Reconnect with a valid Big Ben token with application access.')
         if not 200 <= response.status_code < 300:
             message = 'Big Ben could not complete the bid update.'
-            if response.status_code == 409:
+            if response.status_code in (400, 409):
                 try:
                     message = response.json().get('error', message)
                 except ValueError:

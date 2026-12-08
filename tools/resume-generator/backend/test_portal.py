@@ -67,3 +67,15 @@ class PortalTests(unittest.TestCase):
                                Mock(status_code=200, json=lambda: {'bidId': 'b'})]
         attach(self.package, {**self.job, 'bidId': 'b'}, 'document')
         self.assertEqual(request.call_args.kwargs['json']['bidId'], 'b')
+
+    @patch('portal.requests.request')
+    def test_attach_sends_only_fields_edited_since_opening_the_bid(self, request):
+        request.side_effect = [Mock(status_code=200, json=lambda: self.context),
+                               Mock(status_code=200, json=lambda: {'bidId': 'b'})]
+        job = {**self.job, 'bidId': 'b', 'company': 'JD Power',
+               'title': 'Senior Software Engineer', 'originalCompany': 'Autodata Solutions Company',
+               'originalTitle': 'Senior Software Engineer'}
+        attach(self.package, job, 'document')
+        self.assertEqual(request.call_args.kwargs['json']['corrections'], {
+            'company': {'from': 'Autodata Solutions Company', 'to': 'JD Power'}
+        })

@@ -1,6 +1,6 @@
 import { ApplicationRulesService } from "../tracking/application-rules.service";
 import { CompanyBlacklistService } from "../tracking/company-blacklist.service";
-import type { RichTextDocument, RichTextNode } from "@rghs1/domain";
+import { companyEligibilityKeys, type RichTextDocument, type RichTextNode } from "@rghs1/domain";
 import type { AuthUser } from "../../auth/auth.types";
 import { apiError } from "../../errors";
 import { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
@@ -333,7 +333,16 @@ export class ApplyAssistantService {
 
   async attachReviewedResume(
     context: ExtensionContext,
-    input: { profileId: string; url: string; html: string; bidId?: string }
+    input: {
+      profileId: string;
+      url: string;
+      html: string;
+      bidId?: string;
+      corrections?: {
+        company?: { from: string; to: string };
+        jobTitle?: { from: string; to: string };
+      };
+    }
   ) {
     const params = {
       w: context.workspace.id,
@@ -351,24 +360,54 @@ export class ApplyAssistantService {
         "Expected one pending bid assigned to you for this profile and job URL.",
         "resume_bid_unresolved"
       );
+    const { company, jobTitle } = input.corrections ?? {};
+    const correcting = Boolean(company || jobTitle);
+    if (correcting && !input.bidId)
+      throw apiError(
+        400,
+        "Open the bid in Big Ben before correcting its details.",
+        "bid_id_required"
+      );
+    if (correcting) {
+      const access = await this.access.requireContext(
+        context.workspace.slug,
+        context.member.auth_user_id
+      );
+      this.access.requireAnyRole(access, ["admin", "bidder"]);
+    }
     const { results } = await new ApplicationRulesService(this.supabase).eligibilityForContext(
       context,
-      [bid.id]
+      [bid.id],
+      correcting ? { bidId: bid.id, company: company?.to, job_title: jobTitle?.to } : undefined
     );
     const eligibility = results[0];
     if (!eligibility?.pending || eligibility.duplicated || eligibility.blacklisted)
       throw apiError(409, "This bid is no longer eligible.", "resume_bid_ineligible");
-    const attached = await this.supabase.rpc<boolean>("attach_reviewed_resume", {
+    const attachment = {
       ...params,
       bid: bid.id,
       expected_updated: bid.updated_at,
       expected_version: bid.eligibility_version,
       document: sanitizeResumeHtml(input.html)
-    });
+    };
+    const attached = correcting
+      ? await this.supabase.rpc<boolean>("attach_corrected_reviewed_resume", {
+          ...attachment,
+          corrections: { company: company ?? null, jobTitle: jobTitle ?? null },
+          company_keys: company
+            ? [
+                ...new Set([
+                  ...companyEligibilityKeys(company.from, "changed"),
+                  ...companyEligibilityKeys(company.to, "changed")
+                ])
+              ]
+            : []
+        })
+      : await this.supabase.rpc<boolean>("attach_reviewed_resume", attachment);
     if (!attached)
       throw apiError(
         409,
-        "The bid changed or already has another resume. Review it in Big Ben.",
+        "The bid changed or already has another resume. Reopen the bid in Big Ben and review its current details.",
         "resume_attach_conflict"
       );
     return { bidId: bid.id };
