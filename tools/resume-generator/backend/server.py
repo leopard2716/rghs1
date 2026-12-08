@@ -63,6 +63,12 @@ def validate(p):
         if not valid_bid_id(p['bidId']):
             raise ValueError('Invalid Big Ben job ID')
         out['bidId'] = p['bidId']
+        for key in ('originalCompany', 'originalTitle'):
+            if key in p:
+                value = p[key]
+                if not isinstance(value, str) or not value.strip() or len(value) > 240:
+                    raise ValueError('Invalid original bid details')
+                out[key] = value.strip()
     return out
 
 def enqueue(p):

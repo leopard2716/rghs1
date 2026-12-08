@@ -1,4 +1,4 @@
-# Big Ben Resume Generator 0.2.6
+# Big Ben Resume Generator 0.2.7
 
 Run **edit-profiles.cmd → Choose resume download folder** once per installation. The selection is saved immediately. Clicking **Download PDF** also saves a copy under `<folder>/<profile>/<MM-DD-YYYY>/<company>-<job title>/<profile filename>.pdf`. The date is the generation request's Central date. In edit-profiles.cmd, select a profile, set **Resume PDF filename**, and click **Save profiles**. The default is the profile name followed by “ Resume.pdf”. Different PDF contents sharing a name receive a numbered suffix. Repeated clicks reuse a matching copy. Each tab uses its own generation record. The default folder is `backend/data/RGHS`.
 
@@ -9,6 +9,8 @@ After you submit the application on the job site, click **Mark as Applied**. Thi
 If generation returns `deny`, use **Delete record from tracking portal** and confirm the deletion. Big Ben permanently deletes a single pending bid that matches the saved job URL and profile and is assigned to the connected bidder. Bids with other profiles or linked interviews or jobs require review in Big Ben.
 
 On the production Big Ben Bids page, click **Open** on a record and open the resume generator in the new tab. The panel fills in the company, title, original posting URL and Big Ben job ID. It also selects the profile when the bid has one supported profile. With the local generator connected and a Big Ben token entered, you can delete a pending bid from this panel before generating a resume. Confirming deletes the entire bid for the displayed ID. Big Ben protects bids linked to interviews or jobs.
+
+If the company or job title from Big Ben is wrong, correct it in the side panel before generating. **Attach reviewed resume** saves your corrections and the resume together on the opened bid. If someone changed the same field first, reopen the bid in Big Ben to review the latest details.
 
 To upgrade, stop the local server, replace the application files while retaining your backend/data folder, restart, and reload the extension. Generate a new document for the first attachment.
 

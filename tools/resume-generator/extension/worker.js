@@ -31,6 +31,8 @@ async function openBid(message, sender) {
         url,
         company,
         title,
+        originalCompany: company,
+        originalTitle: title,
         profile:
           profiles.find((name) => name.toLowerCase() === profile?.trim().toLowerCase()) || "",
         canDeleteOpened: canDeleteOpened === true

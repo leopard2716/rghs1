@@ -167,6 +167,17 @@ it("rechecks a new bidder’s import against the prior bidder’s applications o
   expect(
     db.rpc.mock.calls.filter(([name]) => name === "application_eligibility_data")
   ).toHaveLength(1);
+  expect(
+    (
+      await service.eligibilityForContext(context, [target.id], {
+        bidId: target.id,
+        company: "JD Power"
+      })
+    ).results[0]
+  ).toMatchObject({ duplicated: false, matches: [] });
+  expect(db.upsert).toHaveBeenCalledTimes(1);
+  expect((await check()).results[0]?.duplicated).toBe(true);
+  db.rpc.mockClear();
   // Rejection releases the ordinary company cooldown. A title alone warns,
   // and an exact opening blocks even when the cached company answer is Applicable.
   const released = { ...prior, rejected_at: prior.applied_at };
@@ -197,7 +208,7 @@ it("rechecks a new bidder’s import against the prior bidder’s applications o
   expect((await check()).results[0]).toMatchObject({ duplicated: false, matches: [] });
   expect(
     db.rpc.mock.calls.filter(([name]) => name === "application_eligibility_data")
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 });
 
 it("requires admin permission for recording another bidder's submission", async () => {
