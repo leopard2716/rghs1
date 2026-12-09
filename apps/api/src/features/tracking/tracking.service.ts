@@ -562,30 +562,11 @@ export class TrackingService {
 
   async listBids(slug: string, user: AuthUser, query: BidListQuery) {
     const context = await this.access.requireContext(slug, user.id);
-    const [allProfiles, allMarkets, members, profileAssignments] = await Promise.all([
+    const [allProfiles, allMarkets, members, pageResult, suggestionRows] = await Promise.all([
       this.loadProfiles(context.workspace.id, true),
       this.loadMarkets(context.workspace.id, true, context.member.id),
       this.loadMembers(context.workspace.id),
-      query.profileId
-        ? this.selectAllPages<BidRecordProfileRow>("bid_record_profiles", bidRecordProfileFields, {
-            workspace_id: `eq.${context.workspace.id}`,
-            profile_id: `eq.${query.profileId}`
-          })
-        : Promise.resolve([])
-    ]);
-    const profileBidIds = query.profileId
-      ? [...new Set(profileAssignments.map((assignment) => assignment.bid_id))]
-      : undefined;
-    const emptyProfileFilter = Boolean(query.profileId && !profileBidIds?.length);
-    const [pageResult, suggestionRows] = await Promise.all([
-      emptyProfileFilter
-        ? Promise.resolve({
-            records: [] as BidRecordRow[],
-            pagination: paginationFor(0, query.page, query.pageSize)
-          })
-        : profileBidIds
-          ? this.profileFilteredBidPage(context.workspace.id, query, profileBidIds)
-          : this.bidPage(context.workspace.id, query),
+      this.bidPage(context.workspace.id, query),
       this.supabase.select<BidRecordRow>(
         "bid_records",
         bidRecordFields,
@@ -2113,52 +2094,24 @@ export class TrackingService {
 
   private async bidPage(workspaceId: string, query: BidListQuery) {
     const filters = this.listQueries.bidFilters(workspaceId, query);
-    const requestedOffset = (query.page - 1) * query.pageSize;
-    const pageResult = await this.supabase.selectPage<BidRecordRow>(
-      "bid_records",
-      bidRecordFields,
-      filters,
-      {
+    let fields = bidRecordFields;
+    if (query.profileId) {
+      fields += ",bid_record_profiles!inner(profile_id)";
+      filters["bid_record_profiles.profile_id"] = `eq.${query.profileId}`;
+    }
+    const fetchPage = (page: number) =>
+      this.supabase.selectPage<BidRecordRow>("bid_records", fields, filters, {
         limit: query.pageSize,
-        offset: requestedOffset,
+        offset: (page - 1) * query.pageSize,
         order: this.listQueries.bidOrder(query)
-      }
-    );
+      });
+    const pageResult = await fetchPage(query.page);
     const pagination = paginationFor(pageResult.total, query.page, query.pageSize);
     if (pagination.page === query.page || pageResult.total === 0) {
       return { records: pageResult.records, pagination };
     }
-    const corrected = await this.supabase.selectPage<BidRecordRow>(
-      "bid_records",
-      bidRecordFields,
-      filters,
-      {
-        limit: query.pageSize,
-        offset: (pagination.page - 1) * query.pageSize,
-        order: this.listQueries.bidOrder(query)
-      }
-    );
+    const corrected = await fetchPage(pagination.page);
     return { records: corrected.records, pagination };
-  }
-
-  private async profileFilteredBidPage(
-    workspaceId: string,
-    query: BidListQuery,
-    profileBidIds: string[]
-  ) {
-    const rows = (
-      await Promise.all(
-        chunkValues(profileBidIds, 100).map((bidIds) =>
-          this.supabase.select<BidRecordRow>(
-            "bid_records",
-            bidRecordFields,
-            this.listQueries.bidFilters(workspaceId, query, bidIds)
-          )
-        )
-      )
-    ).flat();
-    const sorted = sortBidRows(rows, query);
-    return paginate(sorted, query.page, query.pageSize);
   }
 
   private async selectAllPages<T>(
@@ -2923,28 +2876,6 @@ function groupAssignmentsByBid(
     assignmentsByBid.set(assignment.bid_id, current);
   }
   return assignmentsByBid;
-}
-
-function sortBidRows(rows: BidRecordRow[], query: BidListQuery): BidRecordRow[] {
-  const direction = query.sortDirection === "asc" ? 1 : -1;
-  return [...rows].sort((left, right) => {
-    const leftValue =
-      query.sortBy === "company"
-        ? left.company
-        : query.sortBy === "jobTitle"
-          ? left.job_title
-          : left.bid_at;
-    const rightValue =
-      query.sortBy === "company"
-        ? right.company
-        : query.sortBy === "jobTitle"
-          ? right.job_title
-          : right.bid_at;
-    return (
-      leftValue.localeCompare(rightValue, undefined, { sensitivity: "base" }) * direction ||
-      left.id.localeCompare(right.id) * direction
-    );
-  });
 }
 
 function normalizeName(value: string): string {
