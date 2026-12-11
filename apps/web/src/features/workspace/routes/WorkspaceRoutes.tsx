@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { AccessErrorPanel } from "../../../components/shared/AccessErrorPanel";
 import { LoadingSurface } from "../../../components/shared/LoadingSurface";
 import { errorMessage, UserFacingError } from "../../../errors";
+import { createApplyAssistantConnectionCode } from "../../../services/apply-assistant.service";
 import { paths, workspaceRecoveryPath } from "../../../routing/paths";
 import {
   sessionMatchesAuthScope,
@@ -76,8 +77,17 @@ export function WorkspaceLoginAlias() {
   return <Navigate to={paths.workspaceRoot(workspaceSlug)} replace />;
 }
 
+function useResumeGeneratorRequest(workspaceSlug: string) {
+  const { search } = useLocation();
+  const request = new URLSearchParams(search).get("resume-generator");
+  return workspaceSlug === "big-ben" && request && /^[a-f0-9-]{36}$/.test(request) ? request : null;
+}
+
 export function WorkspaceEntryRoute() {
   const { workspaceSlug = "" } = useParams();
+  const request = useResumeGeneratorRequest(workspaceSlug);
+  const destination =
+    paths.workspaceDashboard(workspaceSlug) + (request ? `?resume-generator=${request}` : "");
   const session = useAuthStore((state) => state.session);
   const setSession = useAuthStore((state) => state.setSession);
   const navigate = useNavigate();
@@ -87,7 +97,7 @@ export function WorkspaceEntryRoute() {
     : null;
 
   if (workspaceSession) {
-    return <Navigate to={paths.workspaceDashboard(workspaceSlug)} replace />;
+    return <Navigate to={destination} replace />;
   }
 
   if (publicWorkspaceQuery.isLoading) {
@@ -103,7 +113,7 @@ export function WorkspaceEntryRoute() {
       workspace={publicWorkspaceQuery.data.workspace}
       onAuthenticated={(nextSession) => {
         setSession(nextSession);
-        navigate(paths.workspaceDashboard(workspaceSlug), { replace: true });
+        navigate(destination, { replace: true });
       }}
       onRecoverPassword={() => navigate(workspaceRecoveryPath(workspaceSlug))}
       onRegister={() => navigate(paths.workspaceRegister(workspaceSlug))}
@@ -193,6 +203,7 @@ export function WorkspacePaymentLedgerRoute() {
 
 function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
   const { workspaceSlug = "" } = useParams();
+  const request = useResumeGeneratorRequest(workspaceSlug);
   const session = useAuthStore((state) => state.session);
   const setSession = useAuthStore((state) => state.setSession);
   const clearSession = useAuthStore((state) => state.clearSession);
@@ -212,7 +223,8 @@ function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
   });
 
   if (!scopedSession) {
-    return <Navigate to={paths.workspaceRoot(workspaceSlug)} replace />;
+    const root = paths.workspaceRoot(workspaceSlug);
+    return <Navigate to={request ? `${root}?resume-generator=${request}` : root} replace />;
   }
   const authenticatedWorkspaceSession = scopedSession;
 
@@ -328,6 +340,7 @@ function WorkspaceMfaContent(props: WorkspaceContentProps) {
 }
 
 function WorkspaceContent({ session, workspaceSlug, view, onSignOut }: WorkspaceContentProps) {
+  const request = useResumeGeneratorRequest(workspaceSlug);
   const navigate = useNavigate();
   const workspaceSessionQuery = useQuery({
     queryKey: [
@@ -380,6 +393,17 @@ function WorkspaceContent({ session, workspaceSlug, view, onSignOut }: Workspace
         eyebrow={workspaceSessionQuery.data.workspace.name}
         title="Workspace admin access required"
         onAction={() => navigate(paths.workspaceDashboard(workspaceSlug))}
+      />
+    );
+  }
+
+  if (view === "overview" && request && !session.impersonationId) {
+    return (
+      <ResumeGeneratorSignIn
+        session={session}
+        request={request}
+        displayName={workspaceSessionQuery.data.member.displayName}
+        onSignOut={onSignOut}
       />
     );
   }
@@ -519,5 +543,47 @@ function usePublicWorkspace(workspaceSlug: string) {
 function WorkspaceNotFound({ onBack }: { onBack: () => void }) {
   return (
     <AccessErrorPanel eyebrow="RGHS1 workspace" title="Workspace not found" onAction={onBack} />
+  );
+}
+
+function ResumeGeneratorSignIn({
+  session,
+  request,
+  displayName,
+  onSignOut
+}: {
+  session: AuthSession;
+  request: string;
+  displayName: string;
+  onSignOut: () => void;
+}) {
+  const connect = useMutation({
+    mutationFn: async () => {
+      const connection = await createApplyAssistantConnectionCode(session, "big-ben", {
+        scopes: ["apply_assistant:use", "application:create"],
+        ttlMinutes: 1
+      });
+      window.postMessage(
+        { type: "rghs-resume-generator-code", request, code: connection.code },
+        window.location.origin
+      );
+    }
+  });
+
+  return (
+    <main className="panel">
+      <h1>Sign in to Resume Generator</h1>
+      <p>Continue as {displayName} to use your Big Ben records in the extension.</p>
+      <button type="button" onClick={() => connect.mutate()} disabled={connect.isPending}>
+        Continue as {displayName}
+      </button>
+      <button type="button" onClick={onSignOut}>
+        Sign in with a different account
+      </button>
+      {connect.error ? <p role="alert">{errorMessage(connect.error)}</p> : null}
+      {connect.isSuccess ? (
+        <p role="status">Check the Resume Generator side panel for the connection result.</p>
+      ) : null}
+    </main>
   );
 }

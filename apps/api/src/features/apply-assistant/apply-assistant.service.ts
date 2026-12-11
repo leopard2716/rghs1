@@ -1,6 +1,12 @@
+import { isExpiredImport } from "../tracking/application-eligibility";
 import { ApplicationRulesService } from "../tracking/application-rules.service";
 import { CompanyBlacklistService } from "../tracking/company-blacklist.service";
-import { companyEligibilityKeys, type RichTextDocument, type RichTextNode } from "@rghs1/domain";
+import {
+  companyEligibilityKeys,
+  richTextPlainText,
+  type RichTextDocument,
+  type RichTextNode
+} from "@rghs1/domain";
 import type { AuthUser } from "../../auth/auth.types";
 import { apiError } from "../../errors";
 import { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
@@ -207,7 +213,8 @@ export class ApplyAssistantService {
 
     const token = randomOpaqueSecret(48);
     const tokenHash = await this.hashSecret(token);
-    const expiresAt = new Date(Date.now() + extensionTokenTtlDays * 24 * 60 * 60_000).toISOString();
+    const expiresInHours = input.expiresInHours ?? extensionTokenTtlDays * 24;
+    const expiresAt = new Date(Date.now() + expiresInHours * 60 * 60_000).toISOString();
     const [tokenRow] = await this.supabase.insert<ExtensionTokenRow>("extension_tokens", [
       {
         workspace_id: codeRow.workspace_id,
@@ -250,6 +257,7 @@ export class ApplyAssistantService {
       token,
       workspaceId: tokenRow.workspace_id,
       memberId: tokenRow.member_id,
+      displayName: member.display_name,
       defaultProfileId: tokenRow.default_profile_id,
       defaultJobMarketId: tokenRow.default_job_market_id,
       scopes: tokenRow.scopes,
@@ -499,6 +507,74 @@ export class ApplyAssistantService {
         "denied_bid_unresolved"
       );
     return { ok: true, bidId };
+  }
+
+  async openedResumeBid(context: ExtensionContext, bidId: string) {
+    type OpenedBid = Pick<
+      BidRecordRow,
+      | "id"
+      | "company"
+      | "job_title"
+      | "job_link"
+      | "job_description"
+      | "applied_at"
+      | "rejected_at"
+      | "expired_at"
+      | "imported_at"
+    > & { bid_record_profiles: Array<{ profile_id: string }> };
+    const [bid] = await this.supabase.select<OpenedBid>(
+      "bid_records",
+      "id,company,job_title,job_link,job_description,applied_at,rejected_at,expired_at,imported_at,bid_record_profiles(profile_id)",
+      {
+        id: `eq.${bidId}`,
+        workspace_id: `eq.${context.workspace.id}`,
+        created_by_member_id: `eq.${context.member.id}`,
+        deleted_at: "is.null"
+      }
+    );
+    if (!bid) {
+      throw apiError(
+        404,
+        "This record is unavailable to your Big Ben account.",
+        "opened_bid_unavailable"
+      );
+    }
+
+    const [assignment] = bid.bid_record_profiles;
+    if (!assignment || bid.bid_record_profiles.length !== 1) {
+      throw apiError(
+        409,
+        "This record needs exactly one assigned profile.",
+        "opened_bid_profile_required"
+      );
+    }
+    const [profile] = await this.supabase.select<Pick<TrackingProfileRow, "name">>(
+      "tracking_profiles",
+      "name",
+      {
+        id: `eq.${assignment.profile_id}`,
+        workspace_id: `eq.${context.workspace.id}`,
+        deleted_at: "is.null"
+      }
+    );
+    if (!profile) {
+      throw apiError(409, "The assigned profile is unavailable.", "opened_bid_profile_required");
+    }
+
+    return {
+      bidId: bid.id,
+      company: bid.company,
+      title: bid.job_title,
+      url: bid.job_link,
+      profile: profile.name,
+      jd: (typeof bid.job_description === "string"
+        ? bid.job_description
+        : bid.job_description
+          ? richTextPlainText(bid.job_description)
+          : ""
+      ).slice(0, 50000),
+      canDeleteOpened: !bid.applied_at && !bid.rejected_at && !isExpiredImport(bid)
+    };
   }
 
   async deleteOpenedBid(extension: ExtensionContext, input: { bidId: string; url: string }) {

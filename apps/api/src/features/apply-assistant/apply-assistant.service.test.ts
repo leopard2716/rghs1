@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
 import type {
   AiFieldMapDraft,
@@ -15,6 +15,7 @@ import type {
 } from "./apply-assistant.schemas";
 import {
   ApplyAssistantService,
+  type ExtensionContext,
   formatResumeDates,
   richTextFromJobDescription,
   sanitizeResumeHtml
@@ -1390,5 +1391,62 @@ describe("resume HTML sanitization", () => {
     expect(sanitized).not.toContain("<style");
     expect(sanitized).not.toContain("onclick");
     expect(sanitized).not.toContain("href");
+  });
+});
+
+describe("Resume Generator portal handoff", () => {
+  const context = {
+    workspace: { id: workspaceId, slug: "big-ben" },
+    member: { id: memberId }
+  } as ExtensionContext;
+
+  it("fetches details and profile for a bid owned by the signed-in bidder", async () => {
+    const select = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: sessionId,
+          company: "Example",
+          job_title: "Engineer",
+          job_link: "https://example.com/job",
+          job_description: "Build an API",
+          bid_record_profiles: [{ profile_id: profileId }]
+        }
+      ])
+      .mockResolvedValueOnce([{ name: "Leo" }]);
+    const service = new ApplyAssistantService(
+      { select } as unknown as SupabaseRestClient,
+      "test-secret"
+    );
+
+    await expect(service.openedResumeBid(context, sessionId)).resolves.toEqual({
+      bidId: sessionId,
+      company: "Example",
+      title: "Engineer",
+      url: "https://example.com/job",
+      jd: "Build an API",
+      profile: "Leo",
+      canDeleteOpened: true
+    });
+    expect(select).toHaveBeenNthCalledWith(1, "bid_records", expect.any(String), {
+      id: `eq.${sessionId}`,
+      workspace_id: `eq.${workspaceId}`,
+      created_by_member_id: `eq.${memberId}`,
+      deleted_at: "is.null"
+    });
+  });
+
+  it("returns no details for a bid outside the signed-in bidder's records", async () => {
+    const select = vi.fn().mockResolvedValue([]);
+    const service = new ApplyAssistantService(
+      { select } as unknown as SupabaseRestClient,
+      "test-secret"
+    );
+
+    await expect(service.openedResumeBid(context, sessionId)).rejects.toMatchObject({
+      status: 404,
+      code: "opened_bid_unavailable"
+    });
+    expect(select).toHaveBeenCalledTimes(1);
   });
 });
