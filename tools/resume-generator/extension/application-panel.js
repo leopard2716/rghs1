@@ -355,6 +355,45 @@ async function appRequest(path, body) {
   ).json();
 }
 
+const chatMarkdown = globalThis.markdownit({ html: false });
+const validateMarkdownLink = chatMarkdown.validateLink.bind(chatMarkdown);
+chatMarkdown.validateLink = (url) =>
+  /^(https?:\/\/|mailto:)/i.test(url) && validateMarkdownLink(url);
+chatMarkdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+  tokens[index].attrSet("target", "_blank");
+  tokens[index].attrSet("rel", "noopener noreferrer");
+  return renderer.renderToken(tokens, index, options);
+};
+chatMarkdown.renderer.rules.image = (tokens, index) =>
+  chatMarkdown.utils.escapeHtml(tokens[index].content);
+chatMarkdown.renderer.rules.table_open = () => '<div class="chat-table"><table>';
+chatMarkdown.renderer.rules.table_close = () => "</table></div>";
+
+function renderChatMessage(message) {
+  const card = element("article");
+  card.className = message.role === "assistant" ? "chat-assistant" : "chat-user";
+  const author = element("strong", message.role === "assistant" ? "GPT" : "You");
+  author.className = "chat-author";
+  card.append(author);
+  if (message.text && message.role === "assistant") {
+    const body = element("div");
+    body.className = "chat-markdown";
+    // The bundled renderer escapes raw HTML and only creates allowed links.
+    body.innerHTML = chatMarkdown.render(message.text);
+    card.append(body);
+  } else if (message.text) {
+    const body = element("p", message.text);
+    body.className = "chat-plain";
+    card.append(body);
+  }
+  for (const file of message.files || []) {
+    const attachment = element("p", "📎 " + file.name);
+    attachment.className = "chat-plain";
+    card.append(attachment);
+  }
+  return card;
+}
+
 function renderChat(chat) {
   if (visibleChat !== chat) {
     visibleChat = chat;
@@ -362,15 +401,7 @@ function renderChat(chat) {
   }
   $("chatText").value = chat.text;
   const items = [...chat.messages, ...(chat.sending ? [chat.sending] : [])];
-  $("chatMessages").replaceChildren(
-    ...items.map((message) => {
-      const card = element("article");
-      card.append(element("strong", message.role === "user" ? "You" : "GPT"));
-      if (message.text) card.append(element("p", message.text));
-      for (const file of message.files || []) card.append(element("p", "📎 " + file.name));
-      return card;
-    })
-  );
+  $("chatMessages").replaceChildren(...items.map(renderChatMessage));
   $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
   renderAttachments(chat);
   updateSendButton(chat);
