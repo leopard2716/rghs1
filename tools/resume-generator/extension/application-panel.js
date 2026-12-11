@@ -102,6 +102,14 @@ function element(tag, text) {
 function reviewField(field, state) {
   const card = element("div");
   card.className = "field-answer";
+  const check = element("input");
+  check.type = "checkbox";
+  check.checked = field.selected;
+  check.disabled = state.busy || field.filled;
+  const selection = element("label");
+  selection.className = "field-selection";
+  selection.append(check, field.filled ? "Filled on page" : "Include");
+  check.setAttribute("aria-label", "Include " + field.question);
   const label = element("label", field.question);
   label.htmlFor = "answer-" + field.id;
   const control = element(field.options ? "select" : "textarea");
@@ -112,35 +120,37 @@ function reviewField(field, state) {
   } else {
     control.rows = 2;
     control.maxLength = 10000;
+    control.placeholder = "Enter an answer";
   }
   control.value = field.answer || "";
-  const check = element("input");
-  check.type = "checkbox";
-  check.checked = field.selected && !!control.value;
-  check.disabled = !control.value || field.filled;
-  control.disabled = field.filled;
-  const review = element("label");
-  review.append(check, field.filled ? "Filled" : "Include when filling");
+  control.disabled = state.busy || field.filled;
   control.oninput = () => {
     field.answer = control.value;
-    field.selected = !!control.value;
-    check.checked = field.selected;
-    check.disabled = !field.selected;
-    updateFillButton(state);
+    updateFieldButtons(state);
   };
   check.onchange = () => {
     field.selected = check.checked;
-    updateFillButton(state);
+    updateFieldButtons(state);
   };
-  card.append(label, control, review);
+  card.append(selection, label);
+  if (field.details) {
+    const details = element("p", field.details);
+    details.className = "hint question-details";
+    details.id = control.id + "-details";
+    control.setAttribute("aria-describedby", details.id);
+    card.append(details);
+  }
+  card.append(control);
   return card;
 }
 
-function updateFillButton(state) {
-  $("fillFields").hidden = !state.fields.some((field) => field.review);
-  $("fillFields").disabled =
-    state.busy ||
-    !state.fields.some((field) => !field.filled && field.selected && field.answer?.trim());
+function updateFieldButtons(state) {
+  const selected = state.fields.filter((field) => !field.filled && field.selected);
+  const hasAnswers = selected.some((field) => field.answer?.trim());
+  $("answerFields").hidden = !state.fields.some((field) => !field.filled);
+  $("answerFields").disabled = state.busy || !selected.length;
+  $("fillFields").hidden = !state.fields.some((field) => field.answer?.trim());
+  $("fillFields").disabled = state.busy || !hasAnswers;
 }
 
 function renderApplication() {
@@ -148,13 +158,10 @@ function renderApplication() {
   if (!state) return;
   $("fieldStatus").textContent = state.fieldStatus;
   $("scan").disabled = state.busy;
-  $("answerFields").disabled = state.busy || !state.fields.some((field) => !field.filled);
-  $("fieldAnswers").replaceChildren(
-    ...state.fields.map((field) =>
-      field.review ? reviewField(field, state) : element("p", field.question)
-    )
-  );
-  updateFillButton(state);
+  $("allowScanSite").hidden = !state.siteAccess;
+  $("allowScanSite").disabled = state.busy;
+  $("fieldAnswers").replaceChildren(...state.fields.map((field) => reviewField(field, state)));
+  updateFieldButtons(state);
   renderChat(state.chat);
 }
 
@@ -176,6 +183,7 @@ chrome.tabs.onUpdated.addListener((id, change) => {
     if (!key.endsWith(":" + id)) continue;
     state.navigation += 1;
     state.fields = [];
+    state.siteAccess = null;
     state.fieldStatus = "Scan the current application page.";
     if (activeState(state) && activeScreen === "application") renderApplication();
   }
@@ -196,38 +204,71 @@ async function fieldRequest(run) {
   }
 }
 
-$("scan").onclick = () =>
-  fieldRequest(async (state, id) => {
-    const navigation = state.navigation;
-    state.fields = [];
-    state.fieldStatus = "Scanning this page…";
-    renderApplication();
-    const script = { func: applicationFields, args: ["scan"] };
-    let results;
+async function scanFields(state, id) {
+  const navigation = state.navigation;
+  const tab = await chrome.tabs.get(id);
+  let url;
+  try {
+    url = new URL(tab.url);
+  } catch {
+    throw Error("Open a job application website to scan its fields.");
+  }
+  if (!/^https?:$/.test(url.protocol))
+    throw Error("Open a job application website to scan its fields.");
+  if (state.navigation !== navigation) return;
+  state.fields = [];
+  state.siteAccess = null;
+  state.fieldStatus = "Scanning this page…";
+  if (activeState(state)) renderApplication();
+  const script = { func: applicationFields, args: ["scan"] };
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      ...script,
+      target: { tabId: id, allFrames: true }
+    });
+  } catch {
     try {
-      results = await chrome.scripting.executeScript({
-        ...script,
-        target: { tabId: id, allFrames: true }
-      });
+      results = await chrome.scripting.executeScript({ ...script, target: { tabId: id } });
     } catch {
-      try {
-        results = await chrome.scripting.executeScript({ ...script, target: { tabId: id } });
-      } catch {
+      if (state.navigation !== navigation) return;
+      const origin = url.protocol + "//" + url.hostname + "/*";
+      const permitted = await chrome.permissions.contains({ origins: [origin] });
+      if (state.navigation !== navigation) return;
+      if (permitted) {
         throw Error(
-          "Open the extension from Chrome’s toolbar on this job tab, then scan again. Chat is available below."
+          "Chrome blocked access to this application page. Try reloading the page and scanning again."
         );
       }
+      state.siteAccess = origin;
+      state.fieldStatus = "Allow Big Ben to read and fill fields on " + url.hostname + ".";
+      return;
     }
-    if (state.navigation !== navigation) return;
-    state.fields = results
-      .flatMap(({ documentId, result }) =>
-        (result || []).map((field) => ({ ...field, documentId }))
-      )
-      .slice(0, questionLimit);
-    state.fieldStatus = state.fields.length
-      ? state.fields.length + " required fields found."
-      : "No supported empty required fields found. Paste a question or attach a screenshot in Chat.";
+  }
+  if (state.navigation !== navigation) return;
+  state.fields = results
+    .flatMap(({ documentId, result }) =>
+      (result || []).map((field) => ({ ...field, documentId, selected: true }))
+    )
+    .slice(0, questionLimit);
+  state.fieldStatus = state.fields.length
+    ? state.fields.length + " required fields found. Uncheck any you don’t want to send to GPT."
+    : "No supported empty required fields found. Open the application form or paste the question into Chat.";
+}
+
+$("scan").onclick = () => fieldRequest(scanFields);
+$("allowScanSite").onclick = () => {
+  const state = tabState();
+  if (!state?.siteAccess || state.busy) return;
+  const request = chrome.permissions.request({ origins: [state.siteAccess] });
+  return fieldRequest(async (current, id) => {
+    const navigation = current.navigation;
+    const granted = await request;
+    if (!activeState(current) || current.navigation !== navigation) return;
+    if (granted) await scanFields(current, id);
+    else current.fieldStatus = "Site access was declined. Allow access to scan this page.";
   });
+};
 
 $("answerFields").onclick = () =>
   fieldRequest(async (state) => {
@@ -236,13 +277,17 @@ $("answerFields").onclick = () =>
     const prompt = await getPrompt();
     if (applicationTabs.get(key) !== state) return;
     if (!prompt) throw Error("Save your application prompt in Settings first.");
-    const fields = state.fields.filter((field) => !field.filled);
+    const fields = state.fields.filter((field) => field.selected && !field.filled);
     if (!fields.length) return;
     state.fieldStatus = "Drafting answers…";
     if (activeState(state)) renderApplication();
     const response = await appRequest("/answers", {
       prompt,
-      questions: fields.map(({ id, question, options }) => ({ id, question, options }))
+      questions: fields.map(({ id, question, details, options }) => ({
+        id,
+        question: details ? (question + "\n" + details).slice(0, 1500) : question,
+        options
+      }))
     });
     const answers = new Map(response.answers.map(({ id, answer }) => [id, answer]));
     for (const field of state.fields) {
@@ -251,12 +296,10 @@ $("answerFields").onclick = () =>
       const choice = field.options?.find(
         (option) => option.toLowerCase() === answer?.toLowerCase()
       );
-      field.answer = field.options ? choice || "" : answer || "";
-      field.selected = !!field.answer;
-      field.review = true;
+      if (choice || (!field.options && answer)) field.answer = choice || answer;
     }
     if (state.fields.some((field) => fields.includes(field))) {
-      state.fieldStatus = "Review or edit the answers before filling.";
+      state.fieldStatus = "GPT answers are in the form below. Edit them before filling the page.";
     }
   });
 

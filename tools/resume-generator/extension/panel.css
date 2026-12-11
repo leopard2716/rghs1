@@ -287,3 +287,18 @@ main h2 {
   background: #d6e0ee;
   color: #203856;
 }
+
+.field-answer .field-selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  color: #445776;
+  font-size: 12px;
+}
+.field-answer .field-selection input {
+  margin: 0;
+}
+.field-answer .question-details {
+  margin: 4px 0;
+}
