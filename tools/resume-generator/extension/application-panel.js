@@ -102,6 +102,28 @@ function element(tag, text) {
 function reviewField(field, state) {
   const card = element("div");
   card.className = "field-answer";
+  if (field.manual) {
+    card.append(element("strong", field.question));
+    if (field.details) card.append(element("p", field.details));
+    const reveal = element("button", "Find on page");
+    reveal.type = "button";
+    reveal.className = "secondary";
+    reveal.disabled = state.busy;
+    reveal.onclick = () =>
+      fieldRequest(async (current, id) => {
+        const result = await chrome.scripting.executeScript({
+          target: { tabId: id, documentIds: [field.documentId] },
+          func: applicationFields,
+          args: ["reveal", [{ id: field.id }]]
+        });
+        if (!result.some(({ result: found }) => found))
+          current.fieldStatus = "The field moved or changed. Scan the application again.";
+      });
+    const status = element("p", "Complete this field on the application page.");
+    status.className = "hint question-details";
+    card.append(status, reveal);
+    return card;
+  }
   const check = element("input");
   check.type = "checkbox";
   check.checked = field.selected;
@@ -145,9 +167,9 @@ function reviewField(field, state) {
 }
 
 function updateFieldButtons(state) {
-  const selected = state.fields.filter((field) => !field.filled && field.selected);
+  const selected = state.fields.filter((field) => !field.manual && !field.filled && field.selected);
   const hasAnswers = selected.some((field) => field.answer?.trim());
-  $("answerFields").hidden = !state.fields.some((field) => !field.filled);
+  $("answerFields").hidden = !state.fields.some((field) => !field.manual && !field.filled);
   $("answerFields").disabled = state.busy || !selected.length;
   $("fillFields").hidden = !state.fields.some((field) => field.answer?.trim());
   $("fillFields").disabled = state.busy || !hasAnswers;
@@ -248,7 +270,7 @@ async function scanFields(state, id) {
   if (state.navigation !== navigation) return;
   state.fields = results
     .flatMap(({ documentId, result }) =>
-      (result || []).map((field) => ({ ...field, documentId, selected: true }))
+      (result || []).map((field) => ({ ...field, documentId, selected: !field.manual }))
     )
     .slice(0, questionLimit);
   state.fieldStatus = state.fields.length
@@ -277,7 +299,7 @@ $("answerFields").onclick = () =>
     const prompt = await getPrompt();
     if (applicationTabs.get(key) !== state) return;
     if (!prompt) throw Error("Save your application prompt in Settings first.");
-    const fields = state.fields.filter((field) => field.selected && !field.filled);
+    const fields = state.fields.filter((field) => field.selected && !field.manual && !field.filled);
     if (!fields.length) return;
     state.fieldStatus = "Drafting answers…";
     if (activeState(state)) renderApplication();
@@ -308,7 +330,7 @@ $("fillFields").onclick = () =>
     const navigation = state.navigation;
     const groups = new Map();
     for (const field of state.fields) {
-      if (!field.selected || field.filled || !field.answer?.trim()) continue;
+      if (field.manual || !field.selected || field.filled || !field.answer?.trim()) continue;
       if (!groups.has(field.documentId)) groups.set(field.documentId, []);
       groups.get(field.documentId).push({ id: field.id, answer: field.answer });
     }
