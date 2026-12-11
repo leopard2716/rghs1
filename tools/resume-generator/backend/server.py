@@ -250,6 +250,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,public(row))
     def do_POST(self):
         if not self.authorized():return
+        if self.path in ('/api/application/answers', '/api/application/chat'):
+            return self.application_request()
         try:
             export = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/export', self.path)
             if export:
@@ -307,6 +309,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(202 if changed else 409,{'retried':bool(changed)})
             self.reply(404,{'error':'Not found'})
         except (ValueError,TypeError,KeyError) as e:self.reply(400,{'error':str(e)})
+
+    def application_request(self):
+        from application import MAX_REQUEST_BYTES, answer_questions, chat
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= MAX_REQUEST_BYTES:
+                return self.reply(413, {'error': 'Application request is too large.'})
+            payload = json.loads(self.rfile.read(size))
+            if not isinstance(payload, dict):
+                raise ValueError('Expected an application request.')
+            handler = answer_questions if self.path.endswith('/answers') else chat
+            result = handler(payload)
+        except ValueError as error:
+            return self.reply(400, {'error': str(error)})
+        except RuntimeError as error:
+            return self.reply(502, {'error': str(error)})
+        return self.reply(200, result)
 
 if __name__=='__main__':
     init();threading.Thread(target=worker,daemon=True).start()

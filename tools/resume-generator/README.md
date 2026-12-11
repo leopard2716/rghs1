@@ -59,3 +59,10 @@ Create a Google Cloud desktop OAuth client with Drive API enabled. Download the 
 ```
 
 The default is private. Add `--share` only if the candidate has authorized link access; the script prompts for explicit confirmation and only shares the file, not its parent folder. It returns Drive file ID and available view/download URLs. The folder and file lookup is designed to reject ambiguous matches and reuse a matching content hash. This is a manual staging adapter, not wired into the queue; no live Google test was possible. Drive credentials are protected by DPAPI.
+
+## Application answers and chat
+
+1. Open the updated extension and use **Settings** to sign in to Big Ben, connect the local generator, and save your **Application instructions**. The prompt is saved in this Chrome profile for your Big Ben account. Resume prompts and styles remain separate.
+2. On the job application tab, open the extension from the Chrome toolbar and select **Application → Scan fields**. Chrome grants page access for that tab. The scanner looks for empty required native fields, including text inputs, dropdowns, and radio groups. Review the questions before selecting **Draft answers**. GPT receives the questions and choices as user content and the saved prompt as its instructions.
+3. Edit or deselect any suggestions and click **Fill reviewed answers**. Review the completed fields on the page and submit the application yourself. If the extension cannot reach a form or the field is custom, use **Chat**.
+4. In **Chat**, paste a question or attach images, PDFs, text, or Word documents. Chat and field drafting run separately from the resume queue. Chats stay in the open side panel and are separate for each tab. Images and documents are sent to the configured AI provider when you click **Send**. The model must support the attachment type.
