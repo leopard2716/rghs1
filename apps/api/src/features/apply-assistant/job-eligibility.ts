@@ -1,3 +1,4 @@
+import { defaultJobEligibilityModel, type JobEligibilityModelSettings } from "@rghs1/domain";
 import { z } from "zod";
 import { apiError } from "../../errors";
 
@@ -94,23 +95,38 @@ Use unclear if information is ambiguous, conflicting or insufficient to verify a
 
 export async function checkJobEligibility(
   input: z.infer<typeof jobEligibilityInput>,
-  apiKey?: string
+  apiKey: string | undefined,
+  settings: JobEligibilityModelSettings = defaultJobEligibilityModel
 ) {
+  const { provider, model } = settings;
+  const isGroq = provider === "groq";
+  const providerName = isGroq ? "Groq" : "OpenRouter";
+  const endpoint = isGroq
+    ? "https://api.groq.com/openai/v1/chat/completions"
+    : "https://openrouter.ai/api/v1/chat/completions";
   if (!apiKey?.trim()) {
-    throw apiError(503, "BigBen has not configured its Groq API key.", "groq_not_configured");
+    throw apiError(
+      503,
+      `BigBen has not configured its ${providerName} API key.`,
+      `${provider}_not_configured`
+    );
   }
 
   let response: Response;
   try {
-    response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    response = await fetch(endpoint, {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey.trim()}`, "content-type": "application/json" },
       signal: AbortSignal.timeout(25_000),
       body: JSON.stringify({
-        model: "openai/gpt-oss-20b",
-        reasoning_effort: "low",
-        response_format: { type: "json_object" },
-        max_completion_tokens: 1800,
+        model,
+        ...(isGroq
+          ? {
+              reasoning_effort: "low",
+              response_format: { type: "json_object" },
+              max_completion_tokens: 1800
+            }
+          : { max_tokens: 2500 }),
         messages: [
           { role: "system", content: instructions },
           { role: "user", content: JSON.stringify(input) }
@@ -118,24 +134,46 @@ export async function checkJobEligibility(
       })
     });
   } catch {
-    throw apiError(502, "Groq is unavailable. Try again later.", "groq_unavailable");
-  }
-  if (response.status === 429) {
-    throw apiError(429, "Groq usage limit reached. Try again later.", "groq_rate_limit");
+    console.warn("Job eligibility provider request failed", { provider, model });
+    throw apiError(
+      502,
+      `${providerName} is unavailable. Try again later.`,
+      `${provider}_unavailable`
+    );
   }
   if (!response.ok) {
-    throw apiError(502, "Groq rejected the eligibility check.", "groq_unavailable");
+    console.warn("Job eligibility provider rejected request", {
+      provider,
+      model,
+      status: response.status
+    });
+    if (response.status === 429) {
+      throw apiError(
+        429,
+        `${providerName} usage limit reached. Try again later.`,
+        `${provider}_rate_limit`
+      );
+    }
+    throw apiError(
+      502,
+      `${providerName} rejected the eligibility check.`,
+      `${provider}_unavailable`
+    );
   }
 
   let result: z.infer<typeof responseSchema>;
   try {
     const body = await response.json<{ choices?: Array<{ message?: { content?: string } }> }>();
-    result = responseSchema.parse(JSON.parse(body.choices?.[0]?.message?.content ?? ""));
+    const content = body.choices?.[0]?.message?.content?.trim() ?? "";
+    // Some OpenRouter models wrap JSON in a Markdown fence.
+    const json = content.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
+    result = responseSchema.parse(JSON.parse(json));
   } catch {
+    console.warn("Job eligibility provider returned invalid assessment", { provider, model });
     throw apiError(
       502,
-      "Groq returned an incomplete eligibility assessment.",
-      "groq_invalid_result"
+      `${providerName} returned an incomplete eligibility assessment.`,
+      `${provider}_invalid_result`
     );
   }
 
@@ -155,12 +193,19 @@ export async function checkJobEligibility(
         ...finding,
         detail:
           outcome === "fail"
-            ? "Verify this rule in the posting. Groq did not return a matching quote."
+            ? "Verify this rule in the posting. The model did not return a matching quote."
             : reason
       });
     }
   }
+  console.info("Job eligibility provider completed assessment", {
+    provider,
+    model,
+    status: response.status
+  });
   return {
+    provider,
+    model,
     status: violations.length ? "ineligible" : reviews.length ? "review" : "clear",
     violations,
     reviews

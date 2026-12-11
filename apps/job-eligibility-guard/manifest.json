@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Job Eligibility Guard",
-  "version": "2.0.1",
-  "description": "Check BigBen job postings on demand with Groq.",
+  "version": "2.0.2",
+  "description": "Check BigBen job postings on demand with the configured BigBen model.",
   "permissions": ["storage", "webNavigation"],
   "host_permissions": [
     "https://rghs1-api-prod.rghs1.workers.dev/*",
