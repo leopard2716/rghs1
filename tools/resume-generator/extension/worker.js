@@ -37,44 +37,87 @@ async function startSignIn() {
   const tab = await chrome.tabs.create({ active: false });
   await chrome.storage.session.set({ [signInKey]: { request, tabId: tab.id } });
   await chrome.tabs.update(tab.id, {
-    url: portalOrigin + "/big-ben?resume-generator=" + request,
+    url: portalOrigin + "/big-ben/dashboard?resume-generator=" + request,
     active: true
   });
   return true;
 }
 
-async function finishSignIn(message, sender, source) {
+async function finishSignIn(message, tabId) {
   const pending = (await chrome.storage.session.get(signInKey))[signInKey];
-  if (
-    pending?.request !== message.request ||
-    pending?.tabId !== sender.tab.id ||
-    source.pathname !== "/big-ben/dashboard" ||
-    source.searchParams.get("resume-generator") !== pending.request ||
-    typeof message.code !== "string" ||
-    !/^[\w-]{32,512}$/.test(message.code)
-  )
-    return false;
+  if (!pending || pending.request !== message.request || pending.tabId !== tabId) {
+    return {
+      ok: false,
+      error: "This sign-in tab is no longer active. Start sign-in from the extension again."
+    };
+  }
 
+  // The portal redirects within the same document after sign-in. Use the tab's
+  // current URL, since the content script may have been injected on the login route.
+  const tab = await chrome.tabs.get(tabId);
+  const currentUrl = new URL(tab.url);
+  if (
+    currentUrl.origin !== portalOrigin ||
+    currentUrl.pathname !== "/big-ben/dashboard" ||
+    currentUrl.searchParams.get("resume-generator") !== pending.request
+  ) {
+    return {
+      ok: false,
+      error: "The portal did not return to the expected sign-in page. Start sign-in again."
+    };
+  }
+
+  if (typeof message.code !== "string" || !/^[\w-]{32,512}$/.test(message.code)) {
+    return { ok: false, error: "Big Ben returned an invalid sign-in code. Try Continue again." };
+  }
+
+  let response;
   try {
-    const response = await fetch(apiOrigin + applyPath + "/token", {
+    response = await fetch(apiOrigin + applyPath + "/token", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: message.code, expiresInHours: 24 })
     });
-    if (!response.ok) return false;
-    const { token, memberId, expiresAt, displayName } = await response.json();
-    if (!token || !memberId || !Number.isFinite(Date.parse(expiresAt))) return false;
-    const current = (await chrome.storage.session.get(signInKey))[signInKey];
-    if (current?.request !== pending.request) return false;
-    await chrome.storage.session.set({
-      bigBenAccount: { token, memberId, expiresAt, displayName }
-    });
-    await chrome.storage.session.remove(signInKey);
-    await chrome.tabs.remove(sender.tab.id).catch(() => {});
-    return true;
   } catch {
-    return false;
+    return {
+      ok: false,
+      error:
+        "The extension could not reach the Big Ben API. Check your connection and try Continue again."
+    };
   }
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error =
+      result?.code === "extension_connect_code_used"
+        ? "Big Ben already used this sign-in code. Try Continue again."
+        : result?.code === "extension_connect_code_invalid"
+          ? "The Big Ben sign-in code expired. Try Continue again."
+          : `Big Ben could not complete sign-in (HTTP ${response.status}). Try Continue again.`;
+    return { ok: false, error };
+  }
+
+  const { token, memberId, expiresAt, displayName } = result ?? {};
+  if (!token || !memberId || !Number.isFinite(Date.parse(expiresAt))) {
+    return {
+      ok: false,
+      error: "Big Ben returned an incomplete sign-in response. Try Continue again."
+    };
+  }
+
+  const current = (await chrome.storage.session.get(signInKey))[signInKey];
+  if (current?.request !== pending.request) {
+    return {
+      ok: false,
+      error: "A newer sign-in attempt was started. Continue in the newest sign-in tab."
+    };
+  }
+
+  await chrome.storage.session.set({
+    bigBenAccount: { token, memberId, expiresAt, displayName }
+  });
+  await chrome.storage.session.remove(signInKey);
+  return { ok: true };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -87,10 +130,20 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   } else {
     if (sender.frameId !== 0 || !sender.tab?.id || !sender.url) return;
     const source = new URL(sender.url);
-    if (source.origin !== portalOrigin || !source.pathname.startsWith("/big-ben/")) return;
-    if (message?.type === "open-big-ben-bid") operation = openBid(message, sender);
-    if (message?.type === "finish-big-ben-sign-in")
-      operation = finishSignIn(message, sender, source);
+    if (source.origin !== portalOrigin) return;
+    if (message?.type === "finish-big-ben-sign-in") {
+      finishSignIn(message, sender.tab.id).then(
+        (result) => {
+          reply(result);
+          if (result.ok) void chrome.tabs.remove(sender.tab.id).catch(() => {});
+        },
+        () =>
+          reply({ ok: false, error: "The extension could not save sign-in. Start sign-in again." })
+      );
+      return true;
+    }
+    if (message?.type === "open-big-ben-bid" && /^\/big-ben(?:\/|$)/.test(source.pathname))
+      operation = openBid(message, sender);
   }
   if (!operation) return;
   operation.then(
