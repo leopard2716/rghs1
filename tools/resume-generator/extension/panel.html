@@ -89,15 +89,18 @@
       <p id="applicationLocked" role="status"></p>
       <section id="applicationWorkspace" hidden>
         <h2>Required fields</h2>
-        <div class="action-row">
-          <button id="scan" type="button">Scan fields</button>
-          <button id="answerFields" type="button" class="secondary" disabled>Draft answers</button>
-        </div>
+        <button id="scan" type="button">Scan fields</button>
         <p id="fieldStatus" role="status" aria-live="polite">
           Open a job application to get started.
         </p>
+        <button id="allowScanSite" type="button" class="secondary" hidden>Allow site access</button>
         <div id="fieldAnswers"></div>
-        <button id="fillFields" type="button" hidden>Fill reviewed answers</button>
+        <div class="action-row">
+          <button id="answerFields" type="button" class="secondary" hidden disabled>
+            Get answers from GPT
+          </button>
+          <button id="fillFields" type="button" hidden>Fill reviewed answers</button>
+        </div>
         <section class="chat-section" aria-labelledby="chatHeading">
           <div class="section-heading">
             <h2 id="chatHeading">Chat</h2>
