@@ -3,3 +3,4 @@ dist
 coverage
 package-lock.json
 supabase/.temp
+tools/resume-generator/extension/vendor/markdown-it-*.min.js
