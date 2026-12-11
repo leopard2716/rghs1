@@ -855,6 +855,7 @@ export function BidsPage({
                           <div className="record-links">
                             <a
                               href={bid.jobLink}
+                              data-job-eligibility-link={slug === "big-ben" ? "" : undefined}
                               data-rghs-bid-id={slug === "big-ben" ? bid.id : undefined}
                               target="_blank"
                               rel="noreferrer"
@@ -1306,6 +1307,7 @@ export function BidsPage({
                             <a
                               className="record-link"
                               href={bid.jobLink}
+                              data-job-eligibility-link={slug === "big-ben" ? "" : undefined}
                               target="_blank"
                               rel="noreferrer"
                             >
@@ -1363,6 +1365,7 @@ export function BidsPage({
                   <a
                     className="record-link"
                     href={selectedBid.jobLink}
+                    data-job-eligibility-link={slug === "big-ben" ? "" : undefined}
                     target="_blank"
                     rel="noreferrer"
                   >

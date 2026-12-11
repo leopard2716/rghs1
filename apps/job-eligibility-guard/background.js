@@ -8,13 +8,22 @@ const pendingLaunches = new Map();
 const running = new Set();
 const tabKey = (tabId) => `jeg-tab-${tabId}`;
 
+const HANDOFF_MS = 8000;
+const portalClicks = new Map();
+const newTabs = new Map();
+
+function isBidsPage(raw) {
+  const url = new URL(raw);
+  return PORTALS.has(url.origin) && /^\/big-ben\/bids\/?$/.test(url.pathname);
+}
+
 function recordLaunch(tabId, sourceTabId) {
   if (pendingLaunches.has(tabId)) return;
   const launch = (async () => {
-    const source = await chrome.webNavigation.getFrame({ tabId: sourceTabId, frameId: 0 });
-    if (!source) return;
-    const url = new URL(source.url);
-    if (!PORTALS.has(url.origin) || !/^\/big-ben\/bids\/?$/.test(url.pathname)) return;
+    if (sourceTabId !== undefined) {
+      const source = await chrome.webNavigation.getFrame({ tabId: sourceTabId, frameId: 0 });
+      if (!source || !isBidsPage(source.url)) return;
+    }
     const key = tabKey(tabId);
     if (!(await chrome.storage.session.get(key))[key]) {
       await chrome.storage.session.set({ [key]: {} });
@@ -27,6 +36,43 @@ function recordLaunch(tabId, sourceTabId) {
   pendingLaunches.set(tabId, launch);
 }
 
+function matchPortalClick(tabId, tab) {
+  if (!tab.url) return;
+  const key = JSON.stringify([tab.windowId, tab.url]);
+  const clickedAt = portalClicks.get(key);
+  if (
+    clickedAt === undefined ||
+    tab.createdAt < clickedAt ||
+    tab.createdAt > clickedAt + HANDOFF_MS ||
+    Date.now() - clickedAt > HANDOFF_MS
+  )
+    return;
+  portalClicks.delete(key);
+  newTabs.delete(tabId);
+  recordLaunch(tabId);
+}
+
+function notePortalClick(message, sender) {
+  if (
+    sender.frameId !== 0 ||
+    !sender.tab ||
+    !isBidsPage(sender.url) ||
+    typeof message.url !== "string" ||
+    !/^https?:\/\//.test(message.url) ||
+    message.url.length > 4000 ||
+    !Number.isFinite(message.clickedAt) ||
+    Math.abs(Date.now() - message.clickedAt) > HANDOFF_MS
+  )
+    return;
+  const url = new URL(message.url).href;
+  const key = JSON.stringify([sender.tab.windowId, url]);
+  portalClicks.set(key, message.clickedAt);
+  setTimeout(() => {
+    if (portalClicks.get(key) === message.clickedAt) portalClicks.delete(key);
+  }, HANDOFF_MS);
+  for (const [tabId, tab] of newTabs) matchPortalClick(tabId, tab);
+}
+
 chrome.webNavigation.onCreatedNavigationTarget.addListener((event) => {
   if (event.sourceFrameId === 0 && /^https?:\/\//.test(event.url)) {
     recordLaunch(event.tabId, event.sourceTabId);
@@ -34,9 +80,20 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener((event) => {
 });
 chrome.tabs.onCreated.addListener((tab) => {
   if (tab.openerTabId !== undefined) recordLaunch(tab.id, tab.openerTabId);
+  newTabs.set(tab.id, { windowId: tab.windowId, createdAt: Date.now() });
+  setTimeout(() => newTabs.delete(tab.id), HANDOFF_MS);
+});
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
+  const tab = newTabs.get(tabId);
+  if (!tab || tab.url || frameId !== 0 || !/^https?:\/\//.test(url)) return;
+  // Older Resume Generator builds create a blank tab and then navigate it.
+  // Match only its first web URL against a recent trusted portal click.
+  tab.url = new URL(url).href;
+  matchPortalClick(tabId, tab);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  newTabs.delete(tabId);
   chrome.storage.session.remove(tabKey(tabId)).catch(() => {});
 });
 
@@ -144,6 +201,7 @@ async function framesFor(tabId) {
 
 async function handle(message, sender) {
   if (message.type === "JEG_FINISH_SIGN_IN") return finishSignIn(message, sender);
+  if (message.type === "JEG_PORTAL_CLICK") return notePortalClick(message, sender);
   const saved = (await chrome.storage.session.get("connection")).connection;
   const connection = saved?.expiresAt > Date.now() ? saved : null;
   if (sender.url === chrome.runtime.getURL("popup.html")) {

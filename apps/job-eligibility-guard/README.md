@@ -10,4 +10,4 @@ An ineligible finding includes quoted evidence when available. Click the finding
 
 Add the full Groq API key to the BigBen API Worker as the `GROQ_API_KEY` secret. From `apps/api` run `npx wrangler secret put GROQ_API_KEY --env production` and enter the key at the prompt. Use `--env dev` for the development worker. Deploy the API and portal changes before signing in. An HTTP 429 from Groq is shown as a usage limit and is never retried automatically.
 
-If the BigBen Resume Generator is installed, reload its updated extension from `tools/resume-generator/extension` as well. Its portal-open flow now records the opener tab so Eligibility Guard can recognize the job tab.
+The floating button appears in the configured corner of the job page, next to the Resume Generator sidebar if it is open. After updating the unpacked extension, refresh the BigBen tracking table before opening a fresh job tab.
