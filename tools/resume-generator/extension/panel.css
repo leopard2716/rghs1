@@ -199,3 +199,91 @@ main h2 {
 #applicationLocked:empty {
   display: none;
 }
+
+.chat-composer {
+  margin-top: 10px;
+  padding: 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  background: #fff;
+}
+.chat-composer:focus-within {
+  border-color: #6688bf;
+}
+.chat-composer[data-dragging="true"] {
+  border-style: dashed;
+  border-color: #275db1;
+  background: #eff5ff;
+}
+.chat-composer textarea {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 6px 4px;
+  border: 0;
+  outline: none;
+}
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.composer-actions button {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0 7px;
+  border-radius: 9px;
+}
+.composer-actions .composer-attach {
+  background: #e8edf5;
+  color: #25437c;
+  font-size: 22px;
+}
+.composer-actions svg {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.chat-attachment {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 7px;
+  background: #e8edf5;
+}
+.chat-attachment img {
+  display: block;
+  width: 64px;
+  height: 48px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.chat-attachment span {
+  overflow: hidden;
+  padding: 0 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.chat-attachment button {
+  min-width: 23px;
+  margin: 0;
+  padding: 2px 4px;
+  background: #d6e0ee;
+  color: #203856;
+}

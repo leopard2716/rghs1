@@ -5,6 +5,15 @@ const maxChatBytes = 10 * 1024 * 1024;
 let activeScreen = "resume";
 let previousScreen = "resume";
 let visibleChat = null;
+let attachmentUrls = [];
+const chatExtensions = /\.(?:png|jpe?g|webp|gif|pdf|txt|md|docx?|rtf)$/i;
+const imageExtensions = /\.(?:png|jpe?g|webp|gif)$/i;
+const clipboardImageTypes = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"]
+]);
 let promptMember;
 
 function showScreen(screen) {
@@ -320,24 +329,129 @@ function renderChat(chat) {
     })
   );
   $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
-  $("sendChat").disabled = chat.pending;
+  renderAttachments(chat);
+  updateSendButton(chat);
   $("clearChat").disabled = chat.pending;
   $("chatText").disabled = chat.pending;
   $("chatFiles").disabled = chat.pending;
-  $("chatStatus").textContent = chat.status || chat.files.map((file) => file.name).join(", ");
+  $("attachChatFiles").disabled = chat.pending;
+  $("chatStatus").textContent = chat.status;
+}
+
+function updateSendButton(chat) {
+  $("sendChat").disabled = chat.pending || (!chat.text.trim() && !chat.files.length);
+}
+
+function renderAttachments(chat) {
+  for (const url of attachmentUrls) URL.revokeObjectURL(url);
+  attachmentUrls = [];
+  const container = $("chatAttachments");
+  container.hidden = !chat.files.length;
+  container.replaceChildren(
+    ...chat.files.map((file, index) => {
+      const item = element("div");
+      item.className = "chat-attachment";
+      item.title = file.name;
+      if (imageExtensions.test(file.name)) {
+        const preview = element("img");
+        const url = URL.createObjectURL(file);
+        attachmentUrls.push(url);
+        preview.src = url;
+        preview.alt = file.name;
+        item.append(preview);
+      } else {
+        item.append(element("span", file.name));
+      }
+      const remove = element("button", "×");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Remove " + file.name);
+      remove.disabled = chat.pending;
+      remove.onclick = () => {
+        chat.files.splice(index, 1);
+        chat.status = "";
+        renderChat(chat);
+      };
+      item.append(remove);
+      return item;
+    })
+  );
+}
+
+function addChatFiles(incoming) {
+  const chat = tabState()?.chat;
+  if (!chat || chat.pending || !incoming.length) return;
+  const errors = new Set();
+  for (const file of incoming) {
+    if (!chatExtensions.test(file.name)) {
+      errors.add("Choose an image, PDF, text, or Word document.");
+    } else if (!file.size || file.size > maxFileBytes) {
+      errors.add("Each attachment must be non-empty and at most 5 MB.");
+    } else if (chat.files.length === 3) {
+      errors.add("You can attach up to three files per message.");
+    } else {
+      chat.files.push(file);
+    }
+  }
+  chat.status = [...errors].join(" ");
+  renderChat(chat);
 }
 
 $("chatText").oninput = () => {
   const chat = tabState()?.chat;
-  if (chat) chat.text = $("chatText").value;
-};
-$("chatFiles").onchange = () => {
-  const chat = tabState()?.chat;
   if (!chat) return;
-  chat.files = Array.from($("chatFiles").files);
-  chat.status = "";
-  renderChat(chat);
+  chat.text = $("chatText").value;
+  updateSendButton(chat);
 };
+$("chatText").onkeydown = (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (!$("sendChat").disabled) $("chatForm").requestSubmit();
+};
+$("attachChatFiles").onclick = () => $("chatFiles").click();
+$("chatFiles").onchange = () => {
+  addChatFiles(Array.from($("chatFiles").files));
+  $("chatFiles").value = "";
+};
+$("chatForm").addEventListener("paste", (event) => {
+  const clipboard = event.clipboardData;
+  const files = Array.from(clipboard?.files || []);
+  if (!files.length) {
+    for (const item of clipboard?.items || []) {
+      if (item.kind !== "file") continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  if (!files.length) return;
+  event.preventDefault();
+  const images = files.map((file, index) => {
+    const extension = clipboardImageTypes.get(file.type);
+    return extension && !imageExtensions.test(file.name)
+      ? new File([file], `screenshot-${index + 1}.${extension}`, { type: file.type })
+      : file;
+  });
+  addChatFiles(images);
+});
+const composer = $("chatForm");
+composer.addEventListener("dragover", (event) => {
+  if (!Array.from(event.dataTransfer?.types || []).includes("Files")) return;
+  event.preventDefault();
+  const chat = tabState()?.chat;
+  event.dataTransfer.dropEffect = chat && !chat.pending ? "copy" : "none";
+  if (chat && !chat.pending) composer.dataset.dragging = "true";
+});
+composer.addEventListener("dragleave", (event) => {
+  if (!(event.relatedTarget instanceof Node) || !composer.contains(event.relatedTarget)) {
+    delete composer.dataset.dragging;
+  }
+});
+composer.addEventListener("drop", (event) => {
+  delete composer.dataset.dragging;
+  const files = Array.from(event.dataTransfer?.files || []);
+  if (!files.length) return;
+  event.preventDefault();
+  addChatFiles(files);
+});
 $("clearChat").onclick = () => {
   const state = tabState();
   if (!state || state.chat.pending) return;

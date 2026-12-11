@@ -104,20 +104,47 @@
             <button id="clearChat" class="secondary" type="button">New chat</button>
           </div>
           <div id="chatMessages" role="log" aria-live="polite"></div>
-          <form id="chatForm">
-            <label>Message<textarea id="chatText" rows="3" maxlength="14000"></textarea></label>
-            <label class="file-label"
-              >Attachments
+          <form id="chatForm" class="chat-composer">
+            <div
+              id="chatAttachments"
+              class="chat-attachments"
+              aria-label="Draft attachments"
+              hidden
+            ></div>
+            <textarea
+              id="chatText"
+              rows="3"
+              maxlength="14000"
+              aria-label="Message"
+              placeholder="Ask a question"
+            ></textarea>
+            <div class="composer-actions">
+              <button
+                id="attachChatFiles"
+                class="composer-attach"
+                type="button"
+                aria-label="Attach files"
+                title="Attach files"
+              >
+                +
+              </button>
               <input
                 id="chatFiles"
                 type="file"
                 multiple
+                hidden
                 accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,.md,.doc,.docx,.rtf"
               />
-            </label>
-            <p class="hint">Images and documents up to 5 MB each. Files you send go to GPT.</p>
-            <button id="sendChat" type="submit">Send</button>
+              <button id="sendChat" type="submit" aria-label="Send message" title="Send message">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 4l17 8-17 8 3-8-3-8zm3 8h14" />
+                </svg>
+              </button>
+            </div>
           </form>
+          <p class="hint">
+            Paste screenshots or drop files into the message box. Up to 5 MB per file.
+          </p>
           <p id="chatStatus" role="status"></p>
         </section>
       </section>
