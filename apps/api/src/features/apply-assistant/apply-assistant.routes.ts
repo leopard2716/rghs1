@@ -114,6 +114,17 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
     }
   });
 
+  app.get("/v1/workspaces/:slug/apply-assistant/opened-bid/:bidId", async (c) => {
+    try {
+      const { service, extension } = await extensionContext(c, "application:create");
+      const bidId = z.string().uuid().parse(c.req.param("bidId"));
+      c.header("Cache-Control", "no-store");
+      return c.json(await service.openedResumeBid(extension, bidId));
+    } catch (error) {
+      return applyAssistantError(c, error);
+    }
+  });
+
   app.post("/v1/workspaces/:slug/apply-assistant/opened-bid/delete", async (c) => {
     try {
       const { service, extension } = await extensionContext(c, "application:create");

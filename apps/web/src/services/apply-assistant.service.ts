@@ -72,6 +72,23 @@ export async function fetchApplyAssistantTokens(
   return parseJson<{ tokens: ApplyAssistantTokenSummary[] }>(response);
 }
 
+export async function createApplyAssistantConnectionCode(
+  session: AuthSession,
+  slug: string,
+  options: { ttlMinutes?: number; scopes?: string[] } = {}
+): Promise<ConnectionCodeResponse> {
+  const response = await authenticatedApiFetch(
+    session,
+    `${apiBaseUrl}/v1/workspaces/${encodeURIComponent(slug)}/apply-assistant/connect`,
+    {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(options)
+    }
+  );
+  return parseJson<ConnectionCodeResponse>(response);
+}
+
 export async function generateApplyAssistantToken(
   session: AuthSession,
   slug: string,
@@ -80,16 +97,7 @@ export async function generateApplyAssistantToken(
     jobMarketId?: string;
   } = {}
 ): Promise<ApplyAssistantToken> {
-  const codeResponse = await authenticatedApiFetch(
-    session,
-    `${apiBaseUrl}/v1/workspaces/${encodeURIComponent(slug)}/apply-assistant/connect`,
-    {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({})
-    }
-  );
-  const connection = await parseJson<ConnectionCodeResponse>(codeResponse);
+  const connection = await createApplyAssistantConnectionCode(session, slug);
 
   const tokenResponse = await fetch(
     `${apiBaseUrl}/v1/workspaces/${encodeURIComponent(slug)}/apply-assistant/token`,

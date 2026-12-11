@@ -9,37 +9,47 @@
     <p class="notice">
       Generate locally, review the PDF, then attach it to your pending Big Ben bid.
     </p>
-    <label>Local pairing key<input id="key" type="password" autocomplete="off" /></label
-    ><button id="connect">Connect</button>
-    <p id="connection" role="status">Not connected</p>
-    <form id="form">
+    <button id="signIn" type="button">Sign in to Big Ben</button>
+    <button id="signOut" type="button" hidden>Sign out of extension</button>
+    <p id="account" role="status"></p>
+    <section id="workspace" hidden>
+      <label>Local pairing key<input id="key" type="password" autocomplete="off" /></label
+      ><button id="connect">Connect</button>
+      <p id="connection" role="status">Not connected</p>
       <label
-        >Profile<select id="profile">
-          <option>Frank</option>
-          <option>Leo</option>
-          <option>Liam</option>
-          <option>Noah</option>
+        >Default profile<select id="defaultProfile">
+          <option value="">Choose a profile</option>
         </select></label
-      ><label>Company<input id="company" maxlength="240" required /></label
-      ><label>Job title<input id="title" maxlength="240" required /></label
-      ><label id="bidIdField" hidden>Big Ben job ID<input id="bidId" readonly /></label
-      ><label>Job URL<input id="url" type="url" readonly required /></label
-      ><label
-        >Job description<textarea id="jd" rows="9" maxlength="50000" required></textarea></label
-      ><button id="generate" type="submit" disabled>Generate resume</button>
-    </form>
-    <p id="status" role="status"></p>
-    <button id="download" hidden>Download PDF</button
-    ><button id="retry" hidden>Retry failed stage</button
-    ><button id="reset" hidden>New generation</button>
-    <section id="attachment" hidden>
-      <label
-        >Big Ben extension token<input id="portalKey" type="password" autocomplete="off" /></label
-      ><button id="attach" type="button">Attach reviewed resume</button>
-      <button id="markApplied" type="button" hidden>Mark as Applied</button>
-      <button id="deleteDenied" type="button" hidden>Delete record from tracking portal</button>
-      <p id="receipt" role="status"></p>
+      >
+      <form id="form">
+        <label
+          >Profile<select id="profile" required>
+            <option value="">Choose a profile</option>
+            <option>Frank</option>
+            <option>Leo</option>
+            <option>Liam</option>
+            <option>Noah</option>
+          </select></label
+        ><label>Company<input id="company" maxlength="240" required /></label
+        ><label>Job title<input id="title" maxlength="240" required /></label
+        ><label id="bidIdField" hidden>Big Ben job ID<input id="bidId" readonly /></label
+        ><label>Job URL<input id="url" type="url" readonly required /></label
+        ><label
+          >Job description<textarea id="jd" rows="9" maxlength="50000" required></textarea></label
+        ><button id="generate" type="submit" disabled>Generate resume</button>
+      </form>
+      <p id="status" role="status"></p>
+      <button id="download" hidden>Download PDF</button
+      ><button id="retry" hidden>Retry failed stage</button
+      ><button id="reset" hidden>New generation</button>
+      <section id="attachment" hidden>
+        <button id="attach" type="button">Attach reviewed resume</button>
+        <button id="markApplied" type="button" hidden>Mark as Applied</button>
+        <button id="deleteDenied" type="button" hidden>Delete record from tracking portal</button>
+        <p id="receipt" role="status"></p>
+      </section>
     </section>
+    <p id="locked" role="status"></p>
     <dialog id="confirmDelete" aria-labelledby="deleteHeading">
       <form method="dialog">
         <h2 id="deleteHeading">Delete this Big Ben record?</h2>

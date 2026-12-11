@@ -38,6 +38,7 @@ export const applyAssistantConnectInput = z
 
 export const applyAssistantTokenInput = z.object({
   code: z.string().trim().min(32).max(512),
+  expiresInHours: z.number().int().min(1).max(24).optional(),
   profileId: uuid.optional(),
   jobMarketId: uuid.optional()
 });

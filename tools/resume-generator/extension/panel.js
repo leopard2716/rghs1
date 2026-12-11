@@ -2,6 +2,12 @@ const $ = (id) => document.getElementById(id),
   base = "http://127.0.0.1:8765";
 const fields = ["profile", "company", "title", "url", "jd"];
 const bidUpdates = new Set();
+const portalApi = "https://rghs1-api-prod.rghs1.workers.dev";
+const profiles = Array.from($("profile").options, (option) => option.value).filter(Boolean);
+for (const profile of profiles) $("defaultProfile").add(new Option(profile));
+let account = null;
+let defaultProfile = "";
+let locked = true;
 let tabId = null,
   draft = {},
   token = "",
@@ -26,7 +32,7 @@ async function api(path, options = {}) {
   return r;
 }
 async function save() {
-  if (tabId === null) return;
+  if (locked || tabId === null) return;
   await chrome.storage.session.set({ ["tab:" + tabId]: { ...draft } });
 }
 function formState() {
@@ -40,23 +46,100 @@ function display() {
   renderBidActions();
   $("bidIdField").hidden = !draft.bidId;
   $("bidId").value = draft.bidId || "";
-  for (const k of fields) $(k).value = draft[k] || (k === "profile" ? "Frank" : "");
+  for (const k of fields)
+    $(k).value = draft[k] ?? (k === "profile" && !locked ? defaultProfile : "");
+  $("profile").disabled = !!draft.bidId || !!draft.job || !!draft.pending;
   $("download").hidden = true;
   $("retry").hidden = true;
   $("reset").hidden = !draft.job;
   $("status").textContent = draft.job ? "Checking generation…" : "";
 }
+function lock(message = "") {
+  locked = true;
+  draft = {};
+  $("workspace").hidden = true;
+  $("locked").textContent = message;
+  display();
+}
+
 async function load() {
   const seq = ++epoch;
+  lock();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || seq !== epoch) return;
-  const old = await chrome.storage.session.get("tab:" + tab.id);
+  const key = "tab:" + tab.id;
+  const stored = await chrome.storage.session.get([key, "bigBenAccount"]);
   if (seq !== epoch) return;
   tabId = tab.id;
-  draft = old["tab:" + tab.id] || {};
+  const candidate = stored.bigBenAccount;
+  account = candidate && Date.parse(candidate.expiresAt) > Date.now() ? candidate : null;
+  $("signIn").hidden = !!account;
+  $("signOut").hidden = !account;
+  $("account").textContent = account
+    ? "Signed in to Big Ben" + (account.displayName ? " as " + account.displayName : "")
+    : "";
+  if (!account) {
+    lock("Sign in with your tracking portal account to use the extension.");
+    return;
+  }
+  const preference = "defaultProfile:" + account.memberId;
+  const saved = (await chrome.storage.local.get(preference))[preference];
+  if (seq !== epoch) return;
+  defaultProfile = profiles.includes(saved) ? saved : "";
+  $("defaultProfile").value = defaultProfile;
+
+  const previous = stored[key] || {};
+  let next = previous.memberId === account.memberId ? previous : {};
+  if (previous.portalBidId) {
+    try {
+      const response = await fetch(
+        portalApi + "/v1/workspaces/big-ben/apply-assistant/opened-bid/" + previous.portalBidId,
+        { headers: { Authorization: "Bearer " + account.token }, cache: "no-store" }
+      );
+      if (seq !== epoch) return;
+      if (response.status === 401) {
+        await chrome.storage.session.remove("bigBenAccount");
+        return;
+      }
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw Error(error.error || "Big Ben could not verify this record.");
+      }
+      const bid = await response.json();
+      if (seq !== epoch) return;
+      const profile = profiles.find(
+        (name) => name.toLowerCase() === bid.profile.trim().toLowerCase()
+      );
+      if (!profile) throw Error("The assigned profile is unavailable in Resume Generator.");
+      if (new URL(bid.url).href !== previous.portalUrl)
+        throw Error("The posting URL changed. Reopen the record in Big Ben.");
+      if (next.bidId !== bid.bidId || next.profile !== profile) {
+        next = {
+          portalBidId: previous.portalBidId,
+          portalUrl: previous.portalUrl,
+          bidId: bid.bidId,
+          url: bid.url,
+          company: bid.company,
+          title: bid.title,
+          originalCompany: bid.company,
+          originalTitle: bid.title,
+          profile,
+          jd: bid.jd
+        };
+      }
+      next.canDeleteOpened = bid.canDeleteOpened;
+    } catch (error) {
+      if (seq === epoch) lock(error.message);
+      return;
+    }
+  }
+  draft = { ...next, memberId: account.memberId };
   if (draft.pending && !draft.job) draft.pending = false;
   if (!draft.bidId && !draft.job && !draft.pending && /^https?:/.test(tab.url || ""))
     draft.url = tab.url;
+  locked = false;
+  $("workspace").hidden = false;
+  $("locked").textContent = "";
   display();
   if (draft.job && connected) poll(seq, draft.job);
 }
@@ -104,17 +187,64 @@ $("connect").onclick = async () => {
   }
   await load();
 };
+$("signIn").onclick = async () => {
+  $("account").textContent = "Complete sign-in in the Big Ben tab.";
+  $("signIn").disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "start-big-ben-sign-in" });
+    if (!result?.ok) throw Error("Could not open Big Ben sign-in.");
+  } catch (error) {
+    $("account").textContent = error.message;
+  } finally {
+    $("signIn").disabled = false;
+  }
+};
+$("signOut").onclick = () => chrome.storage.session.remove(["bigBenAccount", "bigBenSignIn"]);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "session" && changes.bigBenAccount) load();
+});
+
+async function saveDefaultProfile(profile) {
+  defaultProfile = profile;
+  $("defaultProfile").value = profile;
+  await chrome.storage.local.set({ ["defaultProfile:" + account.memberId]: profile });
+}
+
+$("defaultProfile").onchange = async () => {
+  if (locked) return;
+  const profile = $("defaultProfile").value;
+  const savingPreference = saveDefaultProfile(profile);
+  if (!draft.bidId && !draft.job && !draft.pending) {
+    $("profile").value = profile;
+    formState();
+    delete draft.idem;
+    await save();
+  }
+  await savingPreference;
+};
+
 for (const k of fields)
   $(k).addEventListener("input", () => {
-    if (!draft.job && !draft.pending) {
+    if (!locked && !draft.job && !draft.pending) {
+      if (k === "profile" && draft.bidId) return;
       formState();
+      if (k === "profile") void saveDefaultProfile(draft.profile);
       delete draft.idem;
       save();
     }
   });
 $("form").onsubmit = async (e) => {
   e.preventDefault();
-  if (!connected || draft.job || draft.pending || draft.deletedBid || bidUpdates.has(tabId)) return;
+  if (
+    locked ||
+    !$("profile").value ||
+    !connected ||
+    draft.job ||
+    draft.pending ||
+    draft.deletedBid ||
+    bidUpdates.has(tabId)
+  )
+    return;
   formState();
   draft.idem = draft.idem || crypto.randomUUID();
   draft.pending = true;
@@ -144,6 +274,7 @@ $("form").onsubmit = async (e) => {
   }
 };
 $("download").onclick = async () => {
+  if (locked) return;
   const job = draft.job;
   const profile = draft.profile;
   const sequence = epoch;
@@ -168,6 +299,7 @@ $("download").onclick = async () => {
   }
 };
 $("retry").onclick = async () => {
+  if (locked) return;
   try {
     await api("/api/jobs/" + draft.job + "/retry", { method: "POST" });
     $("retry").hidden = true;
@@ -177,7 +309,7 @@ $("retry").onclick = async () => {
   }
 };
 $("reset").onclick = async () => {
-  if (bidUpdates.has(tabId)) return;
+  if (locked || bidUpdates.has(tabId)) return;
   if (!confirm("Start a new generation? Existing PDF remains saved locally.")) return;
   delete draft.attached;
   delete draft.appliedAt;
@@ -191,7 +323,7 @@ $("reset").onclick = async () => {
 };
 chrome.tabs.onActivated.addListener(load);
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (id === tabId && change.url && !draft.bidId && !draft.job && !draft.pending) load();
+  if (!locked && id === tabId && change.url && !draft.bidId && !draft.job && !draft.pending) load();
 });
 (async () => {
   const s = await chrome.storage.session.get("pairing");
@@ -216,10 +348,9 @@ function renderBidActions() {
   $("markApplied").disabled = busy;
   $("deleteDenied").hidden = !canDelete;
   $("deleteDenied").disabled = busy || !!draft.pending;
-  $("portalKey").closest("label").hidden = !!draft.deletedBid;
   $("reset").disabled = busy;
   $("generate").disabled =
-    !connected || !!draft.job || !!draft.pending || busy || !!draft.deletedBid;
+    locked || !connected || !!draft.job || !!draft.pending || busy || !!draft.deletedBid;
   if (draft.deletedBid) {
     $("receipt").textContent = "Record deleted from Big Ben";
     return;
@@ -236,7 +367,7 @@ async function updateBid(action) {
   const originalTab = tabId;
   const marking = action === "mark-applied";
   const deleting = action === "delete";
-  if (bidUpdates.has(originalTab) || draft.pending) return;
+  if (locked || !account || bidUpdates.has(originalTab) || draft.pending) return;
   if (
     deleting
       ? !canDeleteBid()
@@ -247,11 +378,12 @@ async function updateBid(action) {
     $("receipt").textContent = "Connect the local resume generator first.";
     return;
   }
-  const portalKey = $("portalKey").value.trim();
-  if (!portalKey) {
-    $("receipt").textContent = "Paste the token package from Big Ben.";
-    return;
-  }
+  const portalKey =
+    "rghs1-apply." +
+    btoa(JSON.stringify({ token: account.token, apiBaseUrl: portalApi }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
   if (
     action === "attach" &&
     !confirm(
@@ -311,11 +443,7 @@ $("attach").onclick = () => updateBid("attach");
 $("markApplied").onclick = () => updateBid("mark-applied");
 
 $("deleteDenied").onclick = () => {
-  if (!$("portalKey").value.trim()) {
-    $("receipt").textContent = "Paste the token package from Big Ben.";
-    $("portalKey").focus();
-    return;
-  }
+  if (locked) return;
   $("deleteDetails").textContent =
     `${draft.title} at ${draft.company}` +
     (draft.bidId ? ` · Big Ben job ID ${draft.bidId}` : ` · ${draft.profile}`);

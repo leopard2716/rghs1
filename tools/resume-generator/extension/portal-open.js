@@ -10,14 +10,8 @@ function openBid(event) {
     .sendMessage({
       type: "open-big-ben-bid",
       active: !background,
-      bid: {
-        bidId: link.dataset.rghsBidId,
-        url: link.getAttribute("href"),
-        company: link.dataset.rghsCompany,
-        title: link.dataset.rghsTitle,
-        profile: link.dataset.rghsProfile,
-        canDeleteOpened: link.dataset.rghsCanDelete === "true"
-      }
+      bidId: link.dataset.rghsBidId,
+      url: link.href
     })
     .then((response) => {
       if (!response?.ok) window.open(link.href, "_blank", "noopener,noreferrer");
@@ -27,3 +21,24 @@ function openBid(event) {
 
 document.addEventListener("click", openBid, true);
 document.addEventListener("auxclick", openBid, true);
+
+window.addEventListener("message", async (event) => {
+  if (
+    event.source !== window ||
+    event.origin !== location.origin ||
+    event.data?.type !== "rghs-resume-generator-code"
+  )
+    return;
+  const result = await chrome.runtime
+    .sendMessage({
+      type: "finish-big-ben-sign-in",
+      request: event.data.request,
+      code: event.data.code
+    })
+    .catch(() => null);
+  if (!result?.ok) {
+    window.alert(
+      "Could not sign in to Resume Generator. Reopen sign-in from the extension and try again."
+    );
+  }
+});
