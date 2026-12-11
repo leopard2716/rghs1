@@ -2,54 +2,166 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <title>Big Ben Resume and Application Assistant</title>
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <h1>RGHS Resume Generator</h1>
-    <p class="notice">
-      Generate locally, review the PDF, then attach it to your pending Big Ben bid.
-    </p>
-    <button id="signIn" type="button">Sign in to Big Ben</button>
-    <button id="signOut" type="button" hidden>Sign out of extension</button>
-    <p id="account" role="status"></p>
-    <section id="workspace" hidden>
-      <label>Local pairing key<input id="key" type="password" autocomplete="off" /></label
-      ><button id="connect">Connect</button>
-      <p id="connection" role="status">Not connected</p>
-      <label
-        >Default profile<select id="defaultProfile">
-          <option value="">Choose a profile</option>
-        </select></label
-      >
-      <form id="form">
-        <label
-          >Profile<select id="profile" required>
-            <option value="">Choose a profile</option>
-            <option>Frank</option>
-            <option>Leo</option>
-            <option>Liam</option>
-            <option>Noah</option>
-          </select></label
-        ><label>Company<input id="company" maxlength="240" required /></label
-        ><label>Job title<input id="title" maxlength="240" required /></label
-        ><label id="bidIdField" hidden>Big Ben job ID<input id="bidId" readonly /></label
-        ><label>Job URL<input id="url" type="url" readonly required /></label
-        ><label
-          >Job description<textarea id="jd" rows="9" maxlength="50000" required></textarea></label
-        ><button id="generate" type="submit" disabled>Generate resume</button>
-      </form>
-      <p id="status" role="status"></p>
-      <button id="download" hidden>Download PDF</button
-      ><button id="retry" hidden>Retry failed stage</button
-      ><button id="reset" hidden>New generation</button>
-      <section id="attachment" hidden>
-        <button id="attach" type="button">Attach reviewed resume</button>
-        <button id="markApplied" type="button" hidden>Mark as Applied</button>
-        <button id="deleteDenied" type="button" hidden>Delete record from tracking portal</button>
-        <p id="receipt" role="status"></p>
+    <header class="panel-top">
+      <h1>Big Ben</h1>
+      <div class="panel-tools">
+        <button
+          id="accountIcon"
+          class="icon-button indicator"
+          type="button"
+          aria-label="Big Ben account"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="7" r="4" />
+            <path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2" />
+          </svg>
+        </button>
+        <button
+          id="connectionIcon"
+          class="icon-button indicator"
+          type="button"
+          aria-label="Local connection"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="m10 13 4-4m-6 7-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m2 1 2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0"
+              transform="translate(1 0)"
+            />
+          </svg>
+        </button>
+        <button
+          id="settingsButton"
+          class="icon-button"
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h18M3 12h18M3 18h18" />
+            <circle cx="8" cy="6" r="2" />
+            <circle cx="16" cy="12" r="2" />
+            <circle cx="10" cy="18" r="2" />
+          </svg>
+        </button>
+      </div>
+    </header>
+    <nav class="panel-nav" aria-label="Extension pages">
+      <button id="resumeNav" type="button" aria-current="page">Resume</button>
+      <button id="applicationNav" type="button">Application</button>
+    </nav>
+    <main id="resumePage">
+      <p id="locked" role="status"></p>
+      <section id="workspace" hidden>
+        <form id="form">
+          <label
+            >Profile<select id="profile" required>
+              <option value="">Choose a profile</option>
+              <option>Frank</option>
+              <option>Leo</option>
+              <option>Liam</option>
+              <option>Noah</option>
+            </select></label
+          ><label>Company<input id="company" maxlength="240" required /></label
+          ><label>Job title<input id="title" maxlength="240" required /></label
+          ><label id="bidIdField" hidden>Big Ben job ID<input id="bidId" readonly /></label
+          ><label>Job URL<input id="url" type="url" readonly required /></label
+          ><label
+            >Job description<textarea id="jd" rows="9" maxlength="50000" required></textarea></label
+          ><button id="generate" type="submit" disabled>Generate resume</button>
+        </form>
+        <p id="status" role="status"></p>
+        <button id="download" hidden>Download PDF</button
+        ><button id="retry" hidden>Retry failed stage</button
+        ><button id="reset" hidden>New generation</button>
+        <section id="attachment" hidden>
+          <button id="attach" type="button">Attach reviewed resume</button>
+          <button id="markApplied" type="button" hidden>Mark as Applied</button>
+          <button id="deleteDenied" type="button" hidden>Delete record from tracking portal</button>
+          <p id="receipt" role="status"></p>
+        </section>
       </section>
-    </section>
-    <p id="locked" role="status"></p>
+    </main>
+    <main id="applicationPage" hidden>
+      <p id="applicationLocked" role="status"></p>
+      <section id="applicationWorkspace" hidden>
+        <h2>Required fields</h2>
+        <div class="action-row">
+          <button id="scan" type="button">Scan fields</button>
+          <button id="answerFields" type="button" class="secondary" disabled>Draft answers</button>
+        </div>
+        <p id="fieldStatus" role="status" aria-live="polite">
+          Open a job application to get started.
+        </p>
+        <div id="fieldAnswers"></div>
+        <button id="fillFields" type="button" hidden>Fill reviewed answers</button>
+        <section class="chat-section" aria-labelledby="chatHeading">
+          <div class="section-heading">
+            <h2 id="chatHeading">Chat</h2>
+            <button id="clearChat" class="secondary" type="button">New chat</button>
+          </div>
+          <div id="chatMessages" role="log" aria-live="polite"></div>
+          <form id="chatForm">
+            <label>Message<textarea id="chatText" rows="3" maxlength="14000"></textarea></label>
+            <label class="file-label"
+              >Attachments
+              <input
+                id="chatFiles"
+                type="file"
+                multiple
+                accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,.md,.doc,.docx,.rtf"
+              />
+            </label>
+            <p class="hint">Images and documents up to 5 MB each. Files you send go to GPT.</p>
+            <button id="sendChat" type="submit">Send</button>
+          </form>
+          <p id="chatStatus" role="status"></p>
+        </section>
+      </section>
+    </main>
+    <main id="settingsPage" hidden>
+      <div class="section-heading">
+        <h2>Settings</h2>
+        <button id="settingsBack" class="secondary" type="button">Back</button>
+      </div>
+      <section aria-labelledby="accountHeading">
+        <h3 id="accountHeading">Big Ben account</h3>
+        <p id="account" role="status"></p>
+        <button id="signIn" type="button">Sign in to Big Ben</button>
+        <button id="signOut" type="button" class="secondary" hidden>Sign out</button>
+        <label
+          >Default resume profile<select id="defaultProfile">
+            <option value="">Choose a profile</option>
+          </select></label
+        >
+      </section>
+      <section aria-labelledby="connectionHeading">
+        <h3 id="connectionHeading">Local generator</h3>
+        <form id="connectionForm">
+          <label
+            >Local pairing key<input id="key" type="password" autocomplete="off" required
+          /></label>
+          <button id="connect" type="submit">Connect</button>
+        </form>
+        <p id="connection" role="status">Not connected</p>
+      </section>
+      <section aria-labelledby="promptHeading">
+        <h3 id="promptHeading">Application instructions</h3>
+        <label
+          >GPT prompt<textarea
+            id="applicationPrompt"
+            disabled
+            rows="8"
+            maxlength="24000"
+          ></textarea>
+        </label>
+        <button id="savePrompt" disabled type="button">Save prompt</button>
+        <p id="promptStatus" role="status"></p>
+      </section>
+    </main>
     <dialog id="confirmDelete" aria-labelledby="deleteHeading">
       <form method="dialog">
         <h2 id="deleteHeading">Delete this Big Ben record?</h2>
@@ -59,6 +171,8 @@
         <button value="delete">Delete record</button>
       </form>
     </dialog>
+    <script src="application-fields.js"></script>
     <script src="panel.js"></script>
+    <script src="application-panel.js"></script>
   </body>
 </html>

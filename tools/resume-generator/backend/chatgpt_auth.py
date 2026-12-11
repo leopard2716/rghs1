@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit, parse_qs
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import requests
+from threading import Lock
 
 ISSUER='https://auth.openai.com'; RESOURCE='https://api.openai.com/v1'
 AUTHORIZE=ISSUER+'/api/accounts/authorize'; TOKEN=ISSUER+'/api/accounts/oauth/token'
@@ -13,6 +14,7 @@ REQUIRED={'resource.invoke','chatgpt.tokens.use.direct'}
 SCOPES='openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
 ROOT=Path(os.environ.get('RGHS_DATA',str(Path(__file__).resolve().parent/'data'))).resolve()
 CREDENTIAL=ROOT/'chatgpt.dpapi'; HOST=ROOT/'chatgpt-host.json'
+TOKEN_LOCK = Lock()
 
 def require_windows():
     if sys.platform!='win32':raise RuntimeError('ChatGPT OAuth preview uses Windows DPAPI and must run on Windows')
@@ -89,15 +91,16 @@ def signin():
     print('ChatGPT plan usage authorized for this local connection. Manage usage in ChatGPT Settings.')
 
 def access_token():
-    data=load()
-    if not REQUIRED<=set(data['scopes']):raise RuntimeError('ChatGPT plan authorization missing')
-    if time.time()+60>=data['expires_at']:
-        if not data.get('refresh_token'):raise RuntimeError('Reauthorization required')
-        grant=token_request({'grant_type':'refresh_token','client_id':data['client_id'],'refresh_token':data['refresh_token']})
-        scopes=set(grant['scope'].split()) if 'scope' in grant else set(data['scopes'])
-        if not REQUIRED<=scopes:raise RuntimeError('ChatGPT plan authorization no longer granted')
-        data.update(access_token=grant['access_token'],refresh_token=grant.get('refresh_token') or data['refresh_token'],scopes=sorted(scopes),expires_at=time.time()+float(grant['expires_in']));save(data)
-    return data['access_token']
+    with TOKEN_LOCK:
+        data=load()
+        if not REQUIRED<=set(data['scopes']):raise RuntimeError('ChatGPT plan authorization missing')
+        if time.time()+60>=data['expires_at']:
+            if not data.get('refresh_token'):raise RuntimeError('Reauthorization required')
+            grant=token_request({'grant_type':'refresh_token','client_id':data['client_id'],'refresh_token':data['refresh_token']})
+            scopes=set(grant['scope'].split()) if 'scope' in grant else set(data['scopes'])
+            if not REQUIRED<=scopes:raise RuntimeError('ChatGPT plan authorization no longer granted')
+            data.update(access_token=grant['access_token'],refresh_token=grant.get('refresh_token') or data['refresh_token'],scopes=sorted(scopes),expires_at=time.time()+float(grant['expires_in']));save(data)
+        return data['access_token']
 
 def models():
     r=requests.get(RESOURCE+'/models',headers={'Authorization':'Bearer '+access_token()},timeout=30,allow_redirects=False)
@@ -127,7 +130,11 @@ def collect_sse(lines, monitor=None):
 
 def generate(instructions,payload,model,monitor=None):
     body={'model':model,'instructions':instructions,'input':[{'role':'user','content':json.dumps(payload)}],'store':False,'stream':True}
-    headers={'Authorization':'Bearer '+access_token(),'Accept':'text/event-stream'}
+    return stream_response(body, access_token(), monitor)
+
+
+def stream_response(body, bearer, monitor=None):
+    headers={'Authorization':'Bearer '+bearer,'Accept':'text/event-stream'}
     if monitor: monitor.request(body)
     with requests.post(RESOURCE+'/responses',headers=headers,json=body,timeout=(15,180),stream=True,allow_redirects=False) as r:
         if monitor: monitor.http(r.status_code)

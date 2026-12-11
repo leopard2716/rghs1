@@ -27,6 +27,12 @@ async function api(path, options = {}) {
   });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
+    if (r.status === 401 && path !== "/api/health") {
+      connected = false;
+      updateIndicator("connectionIcon", false, "Local generator · Disconnected");
+      $("connection").textContent = "Reconnect using the current local pairing key.";
+      renderBidActions();
+    }
     throw Error(e.error || `HTTP ${r.status}`);
   }
   return r;
@@ -54,11 +60,20 @@ function display() {
   $("reset").hidden = !draft.job;
   $("status").textContent = draft.job ? "Checking generation…" : "";
 }
+function updateIndicator(id, active, label) {
+  const button = $(id);
+  button.dataset.connected = String(active);
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
 function lock(message = "") {
   locked = true;
   draft = {};
   $("workspace").hidden = true;
   $("locked").textContent = message;
+  $("applicationLocked").textContent = message;
+  $("applicationWorkspace").hidden = true;
   display();
 }
 
@@ -73,6 +88,13 @@ async function load() {
   tabId = tab.id;
   const candidate = stored.bigBenAccount;
   account = candidate && Date.parse(candidate.expiresAt) > Date.now() ? candidate : null;
+  updateIndicator(
+    "accountIcon",
+    !!account,
+    account ? "Big Ben · " + (account.displayName || "Signed in") : "Big Ben · Sign in"
+  );
+  $("defaultProfile").disabled = !account;
+  document.dispatchEvent(new Event("bigben-account-ready"));
   $("signIn").hidden = !!account;
   $("signOut").hidden = !account;
   $("account").textContent = account
@@ -140,7 +162,10 @@ async function load() {
   locked = false;
   $("workspace").hidden = false;
   $("locked").textContent = "";
+  $("applicationLocked").textContent = "";
+  $("applicationWorkspace").hidden = false;
   display();
+  document.dispatchEvent(new Event("bigben-tab-ready"));
   if (draft.job && connected) poll(seq, draft.job);
 }
 async function poll(seq, id) {
@@ -174,19 +199,24 @@ async function poll(seq, id) {
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
-$("connect").onclick = async () => {
+async function connectLocal(event) {
+  event?.preventDefault();
   token = $("key").value.trim();
   try {
     const h = await (await api("/api/health")).json();
     connected = true;
     await chrome.storage.session.set({ pairing: token });
+    $("key").value = "";
     $("connection").textContent = "Connected · " + h.ai;
+    updateIndicator("connectionIcon", true, "Local generator · " + h.ai);
   } catch (e) {
     connected = false;
+    updateIndicator("connectionIcon", false, "Local generator · Disconnected");
     $("connection").textContent = e.message;
   }
   await load();
-};
+}
+$("connectionForm").onsubmit = connectLocal;
 $("signIn").onclick = async () => {
   $("account").textContent = "Complete sign-in in the Big Ben tab.";
   $("signIn").disabled = true;
@@ -211,10 +241,10 @@ async function saveDefaultProfile(profile) {
 }
 
 $("defaultProfile").onchange = async () => {
-  if (locked) return;
+  if (!account) return;
   const profile = $("defaultProfile").value;
   const savingPreference = saveDefaultProfile(profile);
-  if (!draft.bidId && !draft.job && !draft.pending) {
+  if (!locked && !draft.bidId && !draft.job && !draft.pending) {
     $("profile").value = profile;
     formState();
     delete draft.idem;
@@ -329,7 +359,7 @@ chrome.tabs.onUpdated.addListener((id, change) => {
   const s = await chrome.storage.session.get("pairing");
   if (s.pairing) {
     $("key").value = s.pairing;
-    await $("connect").onclick();
+    await connectLocal();
   } else await load();
 })();
 
