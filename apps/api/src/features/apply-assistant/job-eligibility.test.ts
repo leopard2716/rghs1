@@ -92,6 +92,9 @@ it("uses the selected OpenRouter model and parses fenced assessments", async () 
   const body = JSON.parse(String(init?.body));
   expect(body.model).toBe(settings.model);
   expect(body).not.toHaveProperty("reasoning_effort");
+  expect(body.response_format).toEqual({ type: "json_object" });
+  expect(body.reasoning).toEqual({ effort: "low" });
+  expect(body.plugins).toEqual([{ id: "response-healing" }]);
   expect(JSON.parse(body.messages[1].content)).toEqual(posting);
 });
 
@@ -105,4 +108,60 @@ it("does not fall back to Groq if OpenRouter is selected and its key is missing"
     })
   ).rejects.toMatchObject({ status: 503, code: "openrouter_not_configured" });
   expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    { choices: [{ finish_reason: "length", message: { content: null } }] },
+    "openrouter_output_limit",
+    502
+  ],
+  [{ error: { code: 429, message: "Upstream quota exhausted" } }, "openrouter_rate_limit", 429],
+  [
+    { choices: [{ finish_reason: "stop", message: { content: "{}" } }] },
+    "openrouter_invalid_result",
+    502
+  ]
+])("reports unusable OpenRouter replies without retrying", async (body, code, status) => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
+  vi.stubGlobal("fetch", request);
+  await expect(
+    checkJobEligibility(posting, "router-key", {
+      provider: "openrouter",
+      model: "google/gemma-4-31b-it:free"
+    })
+  ).rejects.toMatchObject({ status, code });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("accepts missing quotes for passes and requires evidence for failed rules", async () => {
+  const passWithoutQuote = { outcome: "pass", reason: "The posting satisfies the rule." };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                arrangement: passWithoutQuote,
+                location: { outcome: "fail", reason: "The state is excluded.", quote: null },
+                clearance: passWithoutQuote,
+                discipline: passWithoutQuote,
+                authorization: passWithoutQuote,
+                seniority: passWithoutQuote
+              })
+            }
+          }
+        ]
+      })
+    )
+  );
+  await expect(
+    checkJobEligibility(posting, "router-key", {
+      provider: "openrouter",
+      model: "google/gemma-4-31b-it:free"
+    })
+  ).resolves.toMatchObject({ status: "review", violations: [], reviews: [{ id: "location" }] });
 });
