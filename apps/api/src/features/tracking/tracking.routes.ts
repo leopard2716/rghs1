@@ -1,10 +1,3 @@
-import {
-  jobEligibilitySettingsInput,
-  jobEligibilitySettingsResponse,
-  readJobEligibilitySettings,
-  saveJobEligibilitySettings
-} from "../apply-assistant/job-eligibility-settings";
-import { TrackingAccessService } from "./tracking-access.service";
 import { CompanyBlacklistService } from "./company-blacklist.service";
 import { companyResetKey, isUnknownCompanyName } from "@rghs1/domain";
 import { z } from "zod";
@@ -55,28 +48,6 @@ type ApiApp = Hono<{
 }>;
 
 export function registerTrackingRoutes(app: ApiApp): void {
-  const settingsPath = "/v1/workspaces/:slug/tracking/job-eligibility-settings";
-  app.get(settingsPath, async (c) => {
-    try {
-      const { db, workspaceId } = await jobEligibilityAdminContext(c, c.req.param("slug"));
-      c.header("Cache-Control", "no-store");
-      return c.json(
-        jobEligibilitySettingsResponse(await readJobEligibilitySettings(db, workspaceId), c.env)
-      );
-    } catch (error) {
-      return trackingError(c, error);
-    }
-  });
-  app.put(settingsPath, zValidator("json", jobEligibilitySettingsInput), async (c) => {
-    try {
-      const { db, workspaceId } = await jobEligibilityAdminContext(c, c.req.param("slug"));
-      const settings = await saveJobEligibilitySettings(db, workspaceId, c.req.valid("json"));
-      return c.json(jobEligibilitySettingsResponse(settings, c.env));
-    } catch (error) {
-      return trackingError(c, error);
-    }
-  });
-
   app.get("/v1/workspaces/:slug/tracking/company-blacklist", async (c) => {
     try {
       const { user } = await requestContext(c);
@@ -1066,17 +1037,6 @@ export function registerTrackingRoutes(app: ApiApp): void {
       }
     }
   );
-}
-
-async function jobEligibilityAdminContext(c: ApiContext, slug: string) {
-  if (slug !== "big-ben")
-    throw new ApiError(404, "Job eligibility settings are available in BigBen.");
-  const { user } = await requestContext(c);
-  const db = new SupabaseRestClient(requireSupabaseConfig(c.env));
-  const access = new TrackingAccessService(db);
-  const context = await access.requireContext(slug, user.id);
-  access.requireRole(context, "admin");
-  return { db, workspaceId: context.workspace.id };
 }
 
 async function requestContext(c: ApiContext) {

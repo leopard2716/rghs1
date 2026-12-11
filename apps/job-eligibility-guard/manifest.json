@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Job Eligibility Guard",
-  "version": "2.0.2",
-  "description": "Check BigBen job postings on demand with the configured BigBen model.",
+  "version": "2.1.0",
+  "description": "Check BigBen job postings on demand through the local ChatGPT generator.",
   "permissions": ["storage", "webNavigation"],
   "host_permissions": [
     "https://rghs1-api-prod.rghs1.workers.dev/*",
-    "https://rghs1-api-dev.rghs1.workers.dev/*"
+    "https://rghs1-api-dev.rghs1.workers.dev/*",
+    "http://127.0.0.1/*"
   ],
   "background": {
     "service_worker": "background.js"

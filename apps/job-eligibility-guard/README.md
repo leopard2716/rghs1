@@ -1,13 +1,9 @@
 # Job Eligibility Guard
 
-Load this directory as an unpacked Chrome extension. Open the extension from Chrome's toolbar and choose **Sign in with BigBen**. Continue in the BigBen tab with your workspace account. Sign-in is cleared when Chrome restarts.
+1. Update the local Windows Resume Generator from `tools/resume-generator` and keep its existing `backend/data` folder. Start it with `start-windows.cmd`. If you have not authorized ChatGPT on this computer, run `signin-chatgpt.cmd` first.
+2. Load or reload this directory in Chrome as an unpacked extension. In its toolbar popup, choose **Sign in with BigBen**. Paste the current local pairing key shown in the Resume Generator console and select **Connect local generator**.
+3. Refresh the BigBen tracking table and open a new job tab. With the full posting visible, click **Check eligibility**. The local generator uses the same ChatGPT account and model as resume generation. The posting text, title, and selected state are sent to ChatGPT.
 
-Open a job from the BigBen tracking table. When the full description is visible, click **Check eligibility**. The request sends extracted posting text, the job title, and your selected state to BigBen, which forwards those fields to the provider selected in **User Management → Job Eligibility Guard**. Changing the state or opening a tab uses no provider calls. Texas is the default. Use the toolbar to change the state or floating button position.
+Opening tabs and changing states do not start checks. Texas is the default state. Use the toolbar popup to change it or move the floating button. BigBen sign-in and local pairing are kept for the Chrome session. Restarting the local generator rotates its pairing key.
 
-An ineligible finding includes quoted evidence when available. Click the finding to scroll to its source. The guard shades detected application forms and leaves their controls usable for manual override. Verify unclear results before applying.
-
-## Worker setup
-
-Set `GROQ_API_KEY` and/or `OPENROUTER_API_KEY` as secrets on the BigBen API Worker. Apply the Supabase migration and deploy the API and portal changes. Groq GPT-OSS 20B is the default until an admin saves another selection. An HTTP 429 is shown as a usage limit and is never retried automatically.
-
-The floating button appears in the configured corner of the job page, next to the Resume Generator sidebar if it is open. After updating the unpacked extension, refresh the BigBen tracking table before opening a fresh job tab.
+An ineligible finding includes a quote when the evidence matches the posting. Click it to scroll to the source. The guard shades detected application forms and leaves the controls usable for manual override. Verify unclear results before applying.

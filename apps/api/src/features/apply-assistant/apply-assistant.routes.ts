@@ -23,8 +23,6 @@ import {
   createApplyAssistantResumeProvider
 } from "./apply-assistant-ai";
 import { ApplyAssistantService } from "./apply-assistant.service";
-import { checkJobEligibility, jobEligibilityInput } from "./job-eligibility";
-import { jobEligibilityApiKeys, readJobEligibilitySettings } from "./job-eligibility-settings";
 
 type ApiApp = Hono<{
   Bindings: ApiBindings;
@@ -37,29 +35,6 @@ const jobDetailCorrection = z.object({
 });
 
 export function registerApplyAssistantRoutes(app: ApiApp): void {
-  app.post("/v1/workspaces/big-ben/apply-assistant/job-eligibility", async (c) => {
-    try {
-      const token = authTokenFromHeader(c.req.header("authorization"));
-      if (!token) {
-        throw apiError(401, "Extension bearer token is required.", "extension_auth_required");
-      }
-      const { workspace } = await serviceForContext(c).requireExtensionContext(
-        "big-ben",
-        token,
-        "apply_assistant:use"
-      );
-      c.header("Cache-Control", "no-store");
-      const input = await parseRequiredJson(c, jobEligibilityInput);
-      const db = new SupabaseRestClient(requireSupabaseConfig(c.env));
-      const settings = await readJobEligibilitySettings(db, workspace.id);
-      return c.json(
-        await checkJobEligibility(input, jobEligibilityApiKeys(c.env)[settings.provider], settings)
-      );
-    } catch (error) {
-      return applyAssistantError(c, error);
-    }
-  });
-
   app.post("/v1/workspaces/:slug/apply-assistant/connect", async (c) => {
     try {
       const { service, user } = await supabaseUserContext(c);
