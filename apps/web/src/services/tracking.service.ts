@@ -1,3 +1,4 @@
+import type { JobEligibilityModelSettings, JobEligibilityProvider } from "@rghs1/domain";
 import { centralDayRange } from "../utils/datetime";
 import type { InterviewStep, RichTextDocument } from "@rghs1/domain";
 import type { AuthSession } from "./auth.service";
@@ -1097,6 +1098,28 @@ export type EligibilityResult = {
     reason: string;
   }>;
 };
+export type JobEligibilitySettings = JobEligibilityModelSettings & {
+  configured: Record<JobEligibilityProvider, boolean>;
+};
+
+export async function jobEligibilitySettings(
+  session: AuthSession,
+  slug: string,
+  settings?: JobEligibilityModelSettings
+): Promise<JobEligibilitySettings> {
+  return parseJson(
+    await authenticatedApiFetch(
+      session,
+      `${apiBaseUrl}/v1/workspaces/${encodeURIComponent(slug)}/tracking/job-eligibility-settings`,
+      {
+        method: settings ? "PUT" : "GET",
+        headers: authHeaders(),
+        body: settings ? JSON.stringify(settings) : undefined
+      }
+    )
+  );
+}
+
 export async function fetchApplicationRules(
   session: AuthSession,
   slug: string

@@ -1,3 +1,4 @@
+import { JobEligibilitySettingsForm } from "./JobEligibilitySettingsForm";
 import { CompanyBlacklistForm } from "./CompanyBlacklistForm";
 import { ApplicationRulesForm } from "./ApplicationRulesForm";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -115,6 +116,7 @@ export function WorkspaceUsersPage({
     >
       <CompanyBlacklistForm session={session} slug={slug} />
       <ApplicationRulesForm session={session} slug={workspaceSession.workspace.slug} />
+      {slug === "big-ben" ? <JobEligibilitySettingsForm session={session} slug={slug} /> : null}
       <section className="panel">
         <div className="panel-header">
           <div>

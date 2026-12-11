@@ -624,12 +624,7 @@ button{font:inherit;cursor:pointer;outline-offset:3px}
     );
     tag("div", "tiphead", m.label, tooltip);
     if (s.status === "ready")
-      tag(
-        "div",
-        "tipitem",
-        "Click when the full job description is visible to send it to Groq.",
-        tooltip
-      );
+      tag("div", "tipitem", "Click when the full job description is visible.", tooltip);
     if (s.status === "locked")
       tag("div", "tipitem", "Use the extension icon in the Chrome toolbar to sign in.", tooltip);
     for (const finding of [...s.violations, ...s.reviews])
@@ -642,6 +637,13 @@ button{font:inherit;cursor:pointer;outline-offset:3px}
     const headContent = tag("div", "", null, head);
     tag("div", "paneltitle", m.label, headContent);
     tag("div", "small", s.title || "Job description check", headContent);
+    if (s.model)
+      tag(
+        "div",
+        "small",
+        `${s.provider === "openrouter" ? "OpenRouter" : "Groq"} · ${s.model}`,
+        headContent
+      );
     tag(
       "div",
       "small",
@@ -696,7 +698,7 @@ button{font:inherit;cursor:pointer;outline-offset:3px}
       );
     }
     const actions = tag("div", "actions", null, body);
-    const recheck = tag("button", "action", "Recheck with Groq", actions);
+    const recheck = tag("button", "action", "Recheck eligibility", actions);
     recheck.type = "button";
     recheck.addEventListener("click", (event) => {
       if (event.isTrusted) check();

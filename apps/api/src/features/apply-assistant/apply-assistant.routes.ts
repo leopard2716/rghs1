@@ -24,6 +24,7 @@ import {
 } from "./apply-assistant-ai";
 import { ApplyAssistantService } from "./apply-assistant.service";
 import { checkJobEligibility, jobEligibilityInput } from "./job-eligibility";
+import { jobEligibilityApiKeys, readJobEligibilitySettings } from "./job-eligibility-settings";
 
 type ApiApp = Hono<{
   Bindings: ApiBindings;
@@ -42,10 +43,18 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
       if (!token) {
         throw apiError(401, "Extension bearer token is required.", "extension_auth_required");
       }
-      await serviceForContext(c).requireExtensionContext("big-ben", token, "apply_assistant:use");
+      const { workspace } = await serviceForContext(c).requireExtensionContext(
+        "big-ben",
+        token,
+        "apply_assistant:use"
+      );
       c.header("Cache-Control", "no-store");
       const input = await parseRequiredJson(c, jobEligibilityInput);
-      return c.json(await checkJobEligibility(input, c.env.GROQ_API_KEY));
+      const db = new SupabaseRestClient(requireSupabaseConfig(c.env));
+      const settings = await readJobEligibilitySettings(db, workspace.id);
+      return c.json(
+        await checkJobEligibility(input, jobEligibilityApiKeys(c.env)[settings.provider], settings)
+      );
     } catch (error) {
       return applyAssistantError(c, error);
     }

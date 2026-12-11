@@ -67,3 +67,42 @@ it("returns a quota error without retrying Groq", async () => {
   });
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it("uses the selected OpenRouter model and parses fenced assessments", async () => {
+  const assessment = Object.fromEntries(
+    ["arrangement", "location", "clearance", "discipline", "authorization", "seniority"].map(
+      (rule) => [rule, pass]
+    )
+  );
+  const request = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      choices: [{ message: { content: ["```json", JSON.stringify(assessment), "```"].join("\n") } }]
+    })
+  );
+  vi.stubGlobal("fetch", request);
+  const settings = { provider: "openrouter", model: "google/gemma-4-31b-it:free" } as const;
+
+  await expect(checkJobEligibility(posting, "router-key", settings)).resolves.toMatchObject({
+    ...settings,
+    status: "clear"
+  });
+  const [url, init] = request.mock.calls[0]!;
+  expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+  expect(new Headers(init?.headers).get("authorization")).toBe("Bearer router-key");
+  const body = JSON.parse(String(init?.body));
+  expect(body.model).toBe(settings.model);
+  expect(body).not.toHaveProperty("reasoning_effort");
+  expect(JSON.parse(body.messages[1].content)).toEqual(posting);
+});
+
+it("does not fall back to Groq if OpenRouter is selected and its key is missing", async () => {
+  const request = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", request);
+  await expect(
+    checkJobEligibility(posting, undefined, {
+      provider: "openrouter",
+      model: "google/gemma-4-31b-it:free"
+    })
+  ).rejects.toMatchObject({ status: 503, code: "openrouter_not_configured" });
+  expect(request).not.toHaveBeenCalled();
+});

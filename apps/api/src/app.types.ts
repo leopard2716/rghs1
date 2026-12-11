@@ -16,6 +16,7 @@ export type ApiBindings = {
   GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
   OPENAI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
   RESUME_BUCKET?: R2Bucket;
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;

@@ -61,7 +61,7 @@
         "Use the floating button when the full posting is visible.",
         "grey"
       ],
-      scanning: ["Checking job…", "Waiting for Groq.", "grey"],
+      scanning: ["Checking job…", "Waiting for the eligibility model.", "grey"],
       clear: ["No blockers found", "Verify the complete posting before applying.", "green"],
       review: [
         "Needs review",
