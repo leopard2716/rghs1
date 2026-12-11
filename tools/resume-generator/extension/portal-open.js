@@ -38,7 +38,8 @@ window.addEventListener("message", async (event) => {
     .catch(() => null);
   if (!result?.ok) {
     window.alert(
-      "Could not sign in to Resume Generator. Reopen sign-in from the extension and try again."
+      result?.error ||
+        "Could not sign in to Resume Generator. Reopen sign-in from the extension and try again."
     );
   }
 });
