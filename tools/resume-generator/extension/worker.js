@@ -18,7 +18,11 @@ async function openBid(message, sender) {
   )
     return false;
 
-  const tab = await chrome.tabs.create({ windowId: sender.tab.windowId, active: false });
+  const tab = await chrome.tabs.create({
+    windowId: sender.tab.windowId,
+    openerTabId: sender.tab.id,
+    active: false
+  });
   const key = "tab:" + tab.id;
   try {
     await chrome.storage.session.set({

@@ -33,6 +33,17 @@ export default tseslint.config(
     }
   },
   {
+    files: ["apps/job-eligibility-guard/*.js"],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.serviceworker,
+        chrome: "readonly",
+        JEG_STATES: "readonly"
+      }
+    }
+  },
+  {
     files: ["apps/api/**/*.ts", "packages/**/*.ts", "scripts/**/*.mjs", "**/*.config.{js,mjs,ts}"],
     languageOptions: {
       globals: {

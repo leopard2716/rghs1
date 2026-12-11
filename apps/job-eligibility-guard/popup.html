@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Job Eligibility Guard</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          Segoe UI,
+          sans-serif;
+        color: #172435;
+      }
+      body {
+        margin: 0;
+        width: 340px;
+        background: #f7f9fc;
+      }
+      .wrap {
+        padding: 18px;
+      }
+      h1 {
+        font-size: 17px;
+        line-height: 1.25;
+        margin: 0;
+        letter-spacing: -0.3px;
+      }
+      .muted {
+        color: #667286;
+        font-size: 12px;
+      }
+      .brand {
+        display: flex;
+        gap: 11px;
+        align-items: center;
+        margin-bottom: 17px;
+      }
+      .logo {
+        background: #0f2949;
+        color: white;
+        border-radius: 11px;
+        width: 37px;
+        height: 37px;
+        display: grid;
+        place-items: center;
+        font-size: 18px;
+        font-weight: 800;
+      }
+      .card {
+        background: white;
+        padding: 15px;
+        border-radius: 13px;
+        border: 1px solid #e3e8f0;
+        box-shadow: 0 2px 8px #19355908;
+        margin-bottom: 14px;
+      }
+      .state {
+        font-size: 15px;
+        font-weight: 750;
+      }
+      .green {
+        color: #0b784e;
+      }
+      .amber {
+        color: #956103;
+      }
+      .red {
+        color: #bb303c;
+      }
+      .grey {
+        color: #556274;
+      }
+      p {
+        margin: 7px 0 0;
+      }
+      .section {
+        font-size: 12px;
+        font-weight: 750;
+        color: #3b4960;
+        margin: 5px 0 9px;
+      }
+      label {
+        display: block;
+        color: #42536b;
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+      select {
+        width: 100%;
+        border: 1px solid #cdd7e3;
+        background: white;
+        border-radius: 9px;
+        padding: 9px;
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        border: 0;
+        background: #133c69;
+        color: white;
+        border-radius: 9px;
+        padding: 10px 13px;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+        width: 100%;
+        margin-top: 12px;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .foot {
+        color: #617086;
+        font-size: 11px;
+        line-height: 1.4;
+        margin-top: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="brand">
+        <div class="logo">✓</div>
+        <div>
+          <h1>Job Eligibility Guard</h1>
+          <div class="muted">On-demand checks for BigBen jobs</div>
+        </div>
+      </div>
+      <div class="card">
+        <div id="status" class="state grey">Checking current tab…</div>
+        <p id="summary" class="muted">Waiting for a job description.</p>
+      </div>
+      <div class="card">
+        <div id="account" class="section">BigBen connection</div>
+        <button id="connect">Sign in with BigBen</button>
+      </div>
+      <div class="card">
+        <div class="section">Eligibility profile location</div>
+        <label for="targetState">State where the applicant will work remotely</label
+        ><select id="targetState" aria-label="Target remote-work state"></select>
+        <p class="muted">Used the next time you check a BigBen job.</p>
+      </div>
+      <div class="card">
+        <div class="section">Floating badge position</div>
+        <label for="position">Choose where the badge stays when scrolling</label
+        ><select id="position">
+          <option value="bottom-right">Bottom right</option>
+          <option value="top-right">Top right</option>
+          <option value="bottom-left">Bottom left</option>
+          <option value="top-left">Top left</option>
+        </select>
+      </div>
+      <div class="foot">
+        Click the floating button when the full job description is visible. BigBen sends the posting
+        text to Groq for that check.
+      </div>
+    </div>
+    <script src="states.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

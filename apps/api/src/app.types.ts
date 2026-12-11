@@ -14,6 +14,7 @@ export type ApiBindings = {
   APPLY_ASSISTANT_RESUME_PROVIDER?: string;
   EXTENSION_TOKEN_SECRET?: string;
   GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
   OPENAI_API_KEY?: string;
   RESUME_BUCKET?: R2Bucket;
   SUPABASE_URL?: string;

@@ -77,17 +77,23 @@ export function WorkspaceLoginAlias() {
   return <Navigate to={paths.workspaceRoot(workspaceSlug)} replace />;
 }
 
-function useResumeGeneratorRequest(workspaceSlug: string) {
+function useExtensionSignInRequest(workspaceSlug: string) {
   const { search } = useLocation();
-  const request = new URLSearchParams(search).get("resume-generator");
-  return workspaceSlug === "big-ben" && request && /^[a-f0-9-]{36}$/.test(request) ? request : null;
+  if (workspaceSlug !== "big-ben") return null;
+  const params = new URLSearchParams(search);
+  for (const extension of ["resume-generator", "job-eligibility"] as const) {
+    const request = params.get(extension);
+    if (request && /^[a-f0-9-]{36}$/.test(request)) return { extension, request };
+  }
+  return null;
 }
 
 export function WorkspaceEntryRoute() {
   const { workspaceSlug = "" } = useParams();
-  const request = useResumeGeneratorRequest(workspaceSlug);
+  const request = useExtensionSignInRequest(workspaceSlug);
   const destination =
-    paths.workspaceDashboard(workspaceSlug) + (request ? `?resume-generator=${request}` : "");
+    paths.workspaceDashboard(workspaceSlug) +
+    (request ? `?${request.extension}=${request.request}` : "");
   const session = useAuthStore((state) => state.session);
   const setSession = useAuthStore((state) => state.setSession);
   const navigate = useNavigate();
@@ -203,7 +209,7 @@ export function WorkspacePaymentLedgerRoute() {
 
 function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
   const { workspaceSlug = "" } = useParams();
-  const request = useResumeGeneratorRequest(workspaceSlug);
+  const request = useExtensionSignInRequest(workspaceSlug);
   const session = useAuthStore((state) => state.session);
   const setSession = useAuthStore((state) => state.setSession);
   const clearSession = useAuthStore((state) => state.clearSession);
@@ -224,7 +230,9 @@ function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
 
   if (!scopedSession) {
     const root = paths.workspaceRoot(workspaceSlug);
-    return <Navigate to={request ? `${root}?resume-generator=${request}` : root} replace />;
+    return (
+      <Navigate to={request ? `${root}?${request.extension}=${request.request}` : root} replace />
+    );
   }
   const authenticatedWorkspaceSession = scopedSession;
 
@@ -340,7 +348,7 @@ function WorkspaceMfaContent(props: WorkspaceContentProps) {
 }
 
 function WorkspaceContent({ session, workspaceSlug, view, onSignOut }: WorkspaceContentProps) {
-  const request = useResumeGeneratorRequest(workspaceSlug);
+  const request = useExtensionSignInRequest(workspaceSlug);
   const navigate = useNavigate();
   const workspaceSessionQuery = useQuery({
     queryKey: [
@@ -399,7 +407,7 @@ function WorkspaceContent({ session, workspaceSlug, view, onSignOut }: Workspace
 
   if (view === "overview" && request && !session.impersonationId) {
     return (
-      <ResumeGeneratorSignIn
+      <ExtensionSignIn
         session={session}
         request={request}
         displayName={workspaceSessionQuery.data.member.displayName}
@@ -546,25 +554,27 @@ function WorkspaceNotFound({ onBack }: { onBack: () => void }) {
   );
 }
 
-function ResumeGeneratorSignIn({
+function ExtensionSignIn({
   session,
   request,
   displayName,
   onSignOut
 }: {
   session: AuthSession;
-  request: string;
+  request: NonNullable<ReturnType<typeof useExtensionSignInRequest>>;
   displayName: string;
   onSignOut: () => void;
 }) {
+  const isGuard = request.extension === "job-eligibility";
+  const extensionName = isGuard ? "Job Eligibility Guard" : "Resume Generator";
   const connect = useMutation({
     mutationFn: async () => {
       const connection = await createApplyAssistantConnectionCode(session, "big-ben", {
-        scopes: ["apply_assistant:use", "application:create"],
+        scopes: isGuard ? ["apply_assistant:use"] : ["apply_assistant:use", "application:create"],
         ttlMinutes: 1
       });
       window.postMessage(
-        { type: "rghs-resume-generator-code", request, code: connection.code },
+        { type: `rghs-${request.extension}-code`, request: request.request, code: connection.code },
         window.location.origin
       );
     }
@@ -572,7 +582,7 @@ function ResumeGeneratorSignIn({
 
   return (
     <main className="panel">
-      <h1>Sign in to Resume Generator</h1>
+      <h1>Sign in to {extensionName}</h1>
       <p>Continue as {displayName} to use your Big Ben records in the extension.</p>
       <button type="button" onClick={() => connect.mutate()} disabled={connect.isPending}>
         Continue as {displayName}
@@ -582,7 +592,7 @@ function ResumeGeneratorSignIn({
       </button>
       {connect.error ? <p role="alert">{errorMessage(connect.error)}</p> : null}
       {connect.isSuccess ? (
-        <p role="status">Check the Resume Generator side panel for the connection result.</p>
+        <p role="status">Check the {extensionName} extension for the connection result.</p>
       ) : null}
     </main>
   );
