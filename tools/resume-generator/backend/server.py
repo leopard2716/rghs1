@@ -239,7 +239,14 @@ class Handler(BaseHTTPRequestHandler):
         return True
     def do_GET(self):
         if not self.authorized():return
-        if self.path=='/api/health':return self.reply(200,{'mode':'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
+        check = re.fullmatch(r'/api/job-eligibility/([0-9a-f-]{36})', self.path)
+        if check:
+            from job_eligibility import check_status
+            result = check_status(check[1])
+            if result is None:
+                return self.reply(404, {'error': 'Local eligibility check expired. Start a new check.'})
+            return self.reply(200, result)
+        if self.path=='/api/health':return self.reply(200,{'mode':'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'jobEligibility':True,'productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
         m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})(/pdf)?',self.path)
         if not m:return self.reply(404,{'error':'Not found'})
         with db() as c:row=c.execute('SELECT * FROM jobs WHERE id=?',(m[1],)).fetchone()
@@ -250,6 +257,18 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200,public(row))
     def do_POST(self):
         if not self.authorized():return
+        if self.path == '/api/job-eligibility':
+            from job_eligibility import MAX_REQUEST_BYTES, start_check
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= MAX_REQUEST_BYTES:
+                    return self.reply(413, {'error': 'Eligibility request is too large.'})
+                check_id = start_check(json.loads(self.rfile.read(size)))
+                return self.reply(202, {'id': check_id})
+            except ValueError as error:
+                return self.reply(400, {'error': str(error)})
+            except RuntimeError as error:
+                return self.reply(409, {'error': str(error)})
         if self.path in ('/api/application/answers', '/api/application/chat'):
             return self.application_request()
         try:

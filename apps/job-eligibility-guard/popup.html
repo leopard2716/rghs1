@@ -139,6 +139,15 @@
         <button id="connect">Sign in with BigBen</button>
       </div>
       <div class="card">
+        <form id="localPairing">
+          <div class="section">Local ChatGPT connection</div>
+          <label for="localKey">Resume Generator pairing key</label>
+          <input id="localKey" type="password" autocomplete="off" required />
+          <button id="pairLocal" type="submit">Connect local generator</button>
+          <p id="pairingStatus" class="muted" role="status"></p>
+        </form>
+      </div>
+      <div class="card">
         <div class="section">Eligibility profile location</div>
         <label for="targetState">State where the applicant will work remotely</label
         ><select id="targetState" aria-label="Target remote-work state"></select>
@@ -155,8 +164,8 @@
         </select>
       </div>
       <div class="foot">
-        Click the floating button when the full job description is visible. BigBen sends the posting
-        text to the provider configured by the BigBen admin.
+        Click the floating button when the full job description is visible. The local Resume
+        Generator sends the posting text to ChatGPT for that check.
       </div>
     </div>
     <script src="states.js"></script>

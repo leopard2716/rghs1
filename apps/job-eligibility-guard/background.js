@@ -3,9 +3,8 @@ const API_ORIGINS = new Set([
   "https://rghs1-api-prod.rghs1.workers.dev",
   "https://rghs1-api-dev.rghs1.workers.dev"
 ]);
-const API_PATH = "/v1/workspaces/big-ben/apply-assistant/job-eligibility";
+const LOCAL_ORIGIN = "http://127.0.0.1:8765";
 const pendingLaunches = new Map();
-const running = new Set();
 const tabKey = (tabId) => `jeg-tab-${tabId}`;
 
 const HANDOFF_MS = 8000;
@@ -174,23 +173,32 @@ async function finishSignIn(message, sender) {
   return { authorized: true };
 }
 
-async function apiRequest(connection, input) {
-  const response = await fetch(connection.origin + API_PATH, {
-    method: "POST",
-    headers: { authorization: `Bearer ${connection.token}`, "content-type": "application/json" },
-    body: JSON.stringify(input),
-    redirect: "error",
-    signal: AbortSignal.timeout(29000)
-  });
-  const data = await response.json().catch(() => ({}));
-  if (response.status === 401 || response.status === 403) {
-    const current = (await chrome.storage.session.get("connection")).connection;
-    if (current?.token === connection.token) await chrome.storage.session.remove("connection");
-    throw new Error(
-      "BigBen authorization expired or was rejected. Connect again from the toolbar."
-    );
+async function localRequest(pairing, path, input) {
+  if (!pairing)
+    throw new Error("Pair Eligibility Guard with the local Resume Generator from the toolbar.");
+  let response;
+  try {
+    response = await fetch(LOCAL_ORIGIN + path, {
+      method: input ? "POST" : "GET",
+      headers: { authorization: `Bearer ${pairing}`, "content-type": "application/json" },
+      body: input ? JSON.stringify(input) : undefined,
+      redirect: "error",
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch {
+    throw new Error("Could not reach the local Resume Generator. Start it and try again.");
   }
-  if (!response.ok) throw new Error(data.error || "BigBen could not complete the check.");
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401) {
+      const current = (await chrome.storage.session.get("localPairing")).localPairing;
+      if (current === pairing) await chrome.storage.session.remove("localPairing");
+      throw new Error(
+        "The local pairing key changed. Pair again from the Eligibility Guard toolbar."
+      );
+    }
+    throw new Error(data.error || "The local eligibility check failed.");
+  }
   return data;
 }
 
@@ -202,10 +210,27 @@ async function framesFor(tabId) {
 async function handle(message, sender) {
   if (message.type === "JEG_FINISH_SIGN_IN") return finishSignIn(message, sender);
   if (message.type === "JEG_PORTAL_CLICK") return notePortalClick(message, sender);
-  const saved = (await chrome.storage.session.get("connection")).connection;
+  const { connection: saved, localPairing } = await chrome.storage.session.get([
+    "connection",
+    "localPairing"
+  ]);
   const connection = saved?.expiresAt > Date.now() ? saved : null;
   if (sender.url === chrome.runtime.getURL("popup.html")) {
-    if (message.type === "JEG_CONNECTION") return { authorized: Boolean(connection) };
+    if (message.type === "JEG_CONNECTION") {
+      return { authorized: Boolean(connection), paired: Boolean(localPairing) };
+    }
+    if (message.type === "JEG_PAIR_LOCAL") {
+      if (typeof message.key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(message.key)) {
+        throw new Error("Paste the local pairing key shown by the Resume Generator.");
+      }
+      const health = await localRequest(message.key, "/api/health");
+      if (health.jobEligibility !== true)
+        throw new Error("Update and restart the local Resume Generator.");
+      if (health.ai !== "chatgpt")
+        throw new Error("Start the local Resume Generator in ChatGPT mode.");
+      await chrome.storage.session.set({ localPairing: message.key });
+      return { paired: true };
+    }
     if (message.type === "JEG_DISCONNECT") {
       await chrome.storage.session.remove("connection");
       return { authorized: false };
@@ -229,20 +254,20 @@ async function handle(message, sender) {
         )
     );
   }
-  if (message.type === "JEG_CHECK") {
+  if (message.type === "JEG_CHECK" || message.type === "JEG_CHECK_STATUS") {
     if (!connection) throw new Error("Authorize with BigBen from the toolbar first.");
-    if (running.has(tabId)) throw new Error("A check is already running for this tab.");
-    running.add(tabId);
-    try {
-      const { targetState } = await chrome.storage.sync.get({ targetState: "TX" });
-      return await apiRequest(connection, {
-        state: targetState,
-        title: message.title,
-        text: message.text
-      });
-    } finally {
-      running.delete(tabId);
+    if (message.type === "JEG_CHECK_STATUS") {
+      if (typeof message.id !== "string" || !/^[a-f0-9-]{36}$/.test(message.id)) {
+        throw new Error("Invalid eligibility check ID.");
+      }
+      return await localRequest(localPairing, "/api/job-eligibility/" + message.id);
     }
+    const { targetState } = await chrome.storage.sync.get({ targetState: "TX" });
+    return await localRequest(localPairing, "/api/job-eligibility", {
+      state: targetState,
+      title: message.title,
+      text: message.text
+    });
   }
   if (message.type === "JEG_OVERLAY_FRAMES") {
     const frames = await framesFor(tabId);

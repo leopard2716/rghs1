@@ -47,6 +47,30 @@
     }
   });
 
+  const pairingStatus = $("#pairingStatus");
+  const localKey = $("#localKey");
+  const pairLocal = $("#pairLocal");
+  pairingStatus.textContent = connection?.paired
+    ? "Local generator paired."
+    : "Local pairing required.";
+  $("#localPairing").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    pairLocal.disabled = true;
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: "JEG_PAIR_LOCAL",
+        key: localKey.value.trim()
+      });
+      if (!result?.paired) throw new Error(result?.error || "Could not pair the local generator.");
+      localKey.value = "";
+      pairingStatus.textContent = "Local generator paired.";
+    } catch (error) {
+      pairingStatus.textContent = error.message;
+    } finally {
+      pairLocal.disabled = false;
+    }
+  });
+
   async function refresh() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const result =

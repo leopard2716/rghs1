@@ -243,9 +243,24 @@
           "This posting exceeds the check size limit. Verify the full description manually."
         );
       if (!data?.text) throw new Error("Open the full job description, then try again.");
-      const result = await safeMessage({ type: "JEG_CHECK", title: data.title, text: data.text });
+      const started = await safeMessage({ type: "JEG_CHECK", title: data.title, text: data.text });
       if (!stillCurrent()) return;
-      if (!result?.status) throw new Error(result?.error || "Could not contact BigBen. Try again.");
+      if (!started?.id) throw new Error(started?.error || "Could not start the ChatGPT check.");
+      const deadline = Date.now() + 240000;
+      let result;
+      while (stillCurrent() && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (!stillCurrent()) return;
+        const reply = await safeMessage({ type: "JEG_CHECK_STATUS", id: started.id });
+        if (!stillCurrent()) return;
+        if (reply?.pending) continue;
+        if (!reply?.result?.status)
+          throw new Error(reply?.error || "Could not read the ChatGPT result.");
+        result = reply.result;
+        break;
+      }
+      if (!stillCurrent()) return;
+      if (!result) throw new Error("The ChatGPT eligibility check timed out.");
       scanState = { ...result, title: data.title };
       updateEvidenceHighlights();
       if (result.status === "ineligible") {
@@ -637,13 +652,7 @@ button{font:inherit;cursor:pointer;outline-offset:3px}
     const headContent = tag("div", "", null, head);
     tag("div", "paneltitle", m.label, headContent);
     tag("div", "small", s.title || "Job description check", headContent);
-    if (s.model)
-      tag(
-        "div",
-        "small",
-        `${s.provider === "openrouter" ? "OpenRouter" : "Groq"} · ${s.model}`,
-        headContent
-      );
+    if (s.model) tag("div", "small", `ChatGPT · ${s.model}`, headContent);
     tag(
       "div",
       "small",
