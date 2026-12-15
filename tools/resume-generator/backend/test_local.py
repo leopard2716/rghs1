@@ -12,6 +12,20 @@ class Tests(unittest.TestCase):
         server.init()
         with server.db() as c:c.execute('DELETE FROM jobs')
         self.p={'profile':'Noah','company':'Example Co','title':'Test Engineer','jd':'Local sample JD','url':'https://example.com/job/1','idem':'test-1'}
+    def test_work_and_backend_paths_match(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            profiles = root / 'profiles.json'
+            profiles.write_text(json.dumps({'Noah': {'pdf_filename': 'My Resume.pdf'}}))
+            source = root / 'source.pdf'
+            source.write_bytes(b'%PDF-test')
+            row = {'payload': json.dumps(dict(self.p, company='Example/Co')),
+                   'created': '2026-12-15T23:55:00-06:00', 'pdf': str(source)}
+            with patch.object(server, 'PROFILES', profiles), patch.object(server, 'download_folder', return_value=root):
+                parts = server.pdf_parts(row)
+                self.assertEqual(parts, ['Noah', '12-15-2026', 'Example_Co-Test Engineer', 'My Resume.pdf'])
+                self.assertEqual(server.export_pdf(row), root.joinpath(*parts))
+
     def test_remote_access(self):
         from http.client import HTTPConnection
         from threading import Thread

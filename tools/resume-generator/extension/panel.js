@@ -332,18 +332,46 @@ $("form").onsubmit = async (e) => {
     }
   }
 };
+$("folderSettings").onclick = () =>
+  chrome.tabs.create({ url: chrome.runtime.getURL("folder.html") });
+async function showFolder() {
+  try {
+    const folder = await pdfFolder.read();
+    $("folderStatus").textContent = folder
+      ? "Selected folder: " + folder.name
+      : "Using Chrome downloads";
+  } catch {
+    $("folderStatus").textContent = "Could not read folder settings.";
+  }
+}
+showFolder();
+window.addEventListener("focus", showFolder);
+$("folderSettings").addEventListener("focus", showFolder);
 $("download").onclick = async () => {
   if (locked) return;
   const job = draft.job;
   const profile = draft.profile;
   const sequence = epoch;
   try {
-    const b = await (await api("/api/jobs/" + job + "/pdf")).blob();
+    const folder = await pdfFolder.read();
+    const response = await api("/api/jobs/" + job + "/pdf");
+    const b = await response.blob();
+    const saved = folder
+      ? await pdfFolder.save(folder, JSON.parse(response.headers.get("X-PDF-Parts")), b)
+      : null;
     let receipt, exportError;
     try {
       receipt = await (await api("/api/jobs/" + job + "/export", { method: "POST" })).json();
     } catch (error) {
       exportError = error;
+    }
+    if (saved) {
+      if (sequence === epoch && draft.job === job)
+        $("status").textContent =
+          "Saved on this computer: " +
+          saved +
+          (exportError ? " · Backend copy failed: " + exportError.message : "");
+      return;
     }
     const u = URL.createObjectURL(b);
     const a = document.createElement("a");

@@ -180,6 +180,11 @@
         </form>
         <p id="connection" role="status">Not connected</p>
       </section>
+      <section>
+        <h3>PDFs on this computer</h3>
+        <p id="folderStatus" role="status"></p>
+        <button type="button" id="folderSettings">Choose PDF folder</button>
+      </section>
       <section aria-labelledby="promptHeading">
         <h3 id="promptHeading">Application instructions</h3>
         <label
@@ -204,6 +209,7 @@
       </form>
     </dialog>
     <script src="application-fields.js"></script>
+    <script src="pdf-folder.js"></script>
     <script src="panel.js"></script>
     <script src="vendor/markdown-it-15.0.3.min.js"></script>
     <script src="application-panel.js"></script>
