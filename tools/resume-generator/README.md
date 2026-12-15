@@ -70,3 +70,12 @@ The default is private. Add `--share` only if the candidate has authorized link 
 ## Job eligibility checks
 
 The separate Job Eligibility Guard extension pairs with this local generator using the same console pairing key. Keep the generator running in ChatGPT mode and follow the [Eligibility Guard setup](../../apps/job-eligibility-guard/README.md). Eligibility requests use the existing ChatGPT authorization and model, and run separately from the resume queue. Check results are held briefly in local memory.
+
+## Remote resume generation with an API key
+
+1. On the backend PC, configure profiles and the download folder with `edit-profiles.cmd`. Start your authenticated ngrok agent with `ngrok http 8765 --inspect=false`. Keep the original Host header.
+2. In a separate terminal on that PC, set `OPENAI_API_KEY`, `OPENAI_MODEL` (a Responses API model available to your account), and `RGHS_REMOTE_HOST` (only the hostname from the HTTPS tunnel, without scheme or slash). Run `start-remote-api.cmd`. API usage is billed separately.
+3. On the work PC, load or reload the extension, sign in to Big Ben and enter the full HTTPS tunnel URL and the launcher’s pairing key. Verify the domain before allowing access. Leave the URL blank for local use. Reconnect after a backend restart or domain change.
+4. Download saves an organized copy on the backend PC under the configured folder, profile, MM-DD-YYYY and company-title subfolder. Chrome also downloads the named PDF on the work PC using its browser settings.
+
+Use a trusted tunnel only. The tunnel handles job data, resumes and Big Ben credentials for portal actions. Keep the pairing key private and stop ngrok when finished. The API launcher uses the same queue and profiles as local mode. Finish outstanding jobs before switching modes. The separate ChatGPT eligibility checker stays local.
