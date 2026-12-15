@@ -1,4 +1,4 @@
-"""Local-only first release. No BigBen mutations or external sharing."""
+"""Loopback generator with optional HTTPS proxy access in API mode."""
 import filecmp, shutil
 import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
 from pathlib import Path
@@ -234,8 +234,16 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self,status,data):
         b=json.dumps(data).encode(); self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
     def authorized(self):
-        if self.headers.get('Host')!=f'127.0.0.1:{PORT}' or any(self.headers.get(k) for k in ('X-Forwarded-For','X-Forwarded-Host','Forwarded')):
-            self.reply(403,{'error':'Local access only; remote tunnel unsupported'});return False
+        host = self.headers.get('Host', '')
+        local = host == f'127.0.0.1:{PORT}' and not any(
+            k in self.headers for k in ('X-Forwarded-For', 'X-Forwarded-Host', 'Forwarded', 'X-Forwarded-Proto'))
+        remote = (os.getenv('RGHS_AI_MODE') == 'api'
+                  and bool(host) and host == os.getenv('RGHS_REMOTE_HOST')
+                  and self.headers.get('X-Forwarded-Proto') == 'https'
+                  and self.headers.get('X-Forwarded-Host', host) == host)
+        if not (local or remote):
+            self.reply(403, {'error': 'Generator origin is not enabled'})
+            return False
         if not hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+TOKEN):self.reply(401,{'error':'Local pairing required'});return False
         return True
     def do_GET(self):
@@ -247,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             if result is None:
                 return self.reply(404, {'error': 'Local eligibility check expired. Start a new check.'})
             return self.reply(200, result)
-        if self.path=='/api/health':return self.reply(200,{'mode':'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'jobEligibility':True,'productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
+        if self.path=='/api/health':return self.reply(200,{'mode':'remote' if self.headers.get('X-Forwarded-Proto') else 'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'jobEligibility':os.getenv('RGHS_AI_MODE')=='chatgpt','productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
         m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})(/pdf)?',self.path)
         if not m:return self.reply(404,{'error':'Not found'})
         with db() as c:row=c.execute('SELECT * FROM jobs WHERE id=?',(m[1],)).fetchone()
@@ -348,8 +356,13 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, result)
 
 if __name__=='__main__':
+    remote_host = os.getenv('RGHS_REMOTE_HOST') if os.getenv('RGHS_AI_MODE') == 'api' else None
+    if remote_host and (not re.fullmatch(r'[a-z0-9.-]+', remote_host)
+                        or not os.getenv('OPENAI_API_KEY') or not os.getenv('OPENAI_MODEL')):
+        raise SystemExit('Set RGHS_REMOTE_HOST to the hostname only, plus OPENAI_API_KEY and OPENAI_MODEL.')
     init();threading.Thread(target=worker,daemon=True).start()
-    print(f'Local test backend: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\nBig Ben attachment requires bidder confirmation. Do not expose via ngrok.',flush=True)
+    print(f'Generator: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\nBig Ben attachment requires bidder confirmation.',flush=True)
+    if remote_host: print(f"Remote API enabled for https://{remote_host}", flush=True)
     server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

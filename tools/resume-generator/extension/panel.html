@@ -24,7 +24,7 @@
           id="connectionIcon"
           class="icon-button indicator"
           type="button"
-          aria-label="Local connection"
+          aria-label="Generator connection"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -169,10 +169,13 @@
         >
       </section>
       <section aria-labelledby="connectionHeading">
-        <h3 id="connectionHeading">Local generator</h3>
+        <h3 id="connectionHeading">Resume generator</h3>
         <form id="connectionForm">
+          <label>Backend URL (blank for local)
+            <input id="backendUrl" type="url" placeholder="https://your-host.ngrok-free.app">
+          </label>
           <label
-            >Local pairing key<input id="key" type="password" autocomplete="off" required
+            >Pairing key<input id="key" type="password" autocomplete="off" required
           /></label>
           <button id="connect" type="submit">Connect</button>
         </form>
