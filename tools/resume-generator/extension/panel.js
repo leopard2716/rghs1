@@ -210,13 +210,23 @@ async function connectGenerator(event, savedKey) {
   $("connect").disabled = true;
   try {
     const url = new URL(address || localBase);
-    if ((url.origin !== localBase && url.protocol !== "https:") ||
-        url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+    if (
+      (url.origin !== localBase && url.protocol !== "https:") ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash
+    )
       throw Error("Enter an HTTPS origin without a path, or leave blank for local.");
     const permission = { origins: [url.protocol + "//" + url.hostname + "/*"] };
-    if (url.origin !== localBase && !(await (event
-      ? chrome.permissions.request(permission)
-      : chrome.permissions.contains(permission)))) throw Error("Allow access to the generator host to connect.");
+    if (
+      url.origin !== localBase &&
+      !(await (event
+        ? chrome.permissions.request(permission)
+        : chrome.permissions.contains(permission)))
+    )
+      throw Error("Allow access to the generator host to connect.");
     const h = await (await api("/api/health", {}, url.origin, key)).json();
     if (url.origin !== localBase && (h.ai !== "api" || h.mode !== "remote"))
       throw Error("Remote connections require the API launcher.");
