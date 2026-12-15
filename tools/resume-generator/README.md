@@ -79,3 +79,9 @@ The separate Job Eligibility Guard extension pairs with this local generator usi
 4. Download saves an organized copy on the backend PC under the configured folder, profile, MM-DD-YYYY and company-title subfolder. Chrome also downloads the named PDF on the work PC using its browser settings.
 
 Use a trusted tunnel only. The tunnel handles job data, resumes and Big Ben credentials for portal actions. Keep the pairing key private and stop ngrok when finished. The API launcher uses the same queue and profiles as local mode. Finish outstanding jobs before switching modes. The separate ChatGPT eligibility checker stays local.
+
+## Custom PDF folder on the work laptop (0.3.6)
+
+Update and restart the home backend and reload the updated extension. In the work laptop extension, open **Settings → Choose PDF folder**. In the new tab click **Choose folder**, pick a dedicated folder such as `E:\Applications`, and allow write access. Close the tab and use **Download PDF** as usual.
+
+Chrome saves under the selected folder using the backend profile, Central creation date, company-title folder and configured PDF name. Identical downloads reuse the existing file. Different PDFs get numbered copies. The home export still runs. To return to normal browser downloads, select **Use Chrome downloads** in the folder tab. If Chrome revokes permission, choose the folder again. Each Chrome profile has its own selection. No local Python service is needed.

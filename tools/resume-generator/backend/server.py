@@ -110,14 +110,18 @@ def pdf_filename(profile):
     return safe_component(stem).rstrip(' .') + '.pdf'
 
 
-def export_pdf(row):
+def pdf_parts(row):
     job = json.loads(row['payload'])
     date = datetime.fromisoformat(row['created']).strftime('%m-%d-%Y')
     company = safe_component(job['company'])[:45].rstrip(' .')
     title = safe_component(job['title'])[:50].rstrip(' .')
-    folder = download_folder() / safe_component(job['profile']) / date / (company + '-' + title)
+    return [safe_component(job['profile']), date, company + '-' + title, pdf_filename(job['profile'])]
+
+
+def export_pdf(row):
+    *parts, filename = pdf_parts(row)
+    folder = download_folder().joinpath(*parts)
     folder.mkdir(parents=True, exist_ok=True)
-    filename = pdf_filename(job['profile'])
     source = Path(row['pdf'])
     with export_lock, source.open('rb') as original:
         number = 1
@@ -262,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
         if row is None:return self.reply(404,{'error':'Not found'})
         if m[2]:
             if row['status']!='completed':return self.reply(409,{'error':'Not completed'})
-            b=Path(row['pdf']).read_bytes();self.send_response(200);self.send_header('Content-Type','application/pdf');self.send_header('Content-Disposition','attachment; filename="resume.pdf"');self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b);return
+            b=Path(row['pdf']).read_bytes();self.send_response(200);self.send_header('Content-Type','application/pdf');self.send_header('X-PDF-Parts', json.dumps(pdf_parts(row)));self.send_header('Content-Disposition','attachment; filename="resume.pdf"');self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b);return
         self.reply(200,public(row))
     def do_POST(self):
         if not self.authorized():return
