@@ -163,7 +163,8 @@ def generate(p, monitor=None):
         return None
     out=re.sub(r'^\s*```(?:html)?\s*|\s*```\s*$','',out,flags=re.I).strip()
     if not out or len(out)>250000 or '<html' not in out.lower(): raise RuntimeError('Invalid HTML response')
-    return out
+    cleaned_out = re.sub(r"\[\s*draft:\s*(.*?)\s*\]", r"\1", out)
+    return cleaned_out
 
 def render(source,path):
     from playwright.sync_api import sync_playwright
