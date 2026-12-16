@@ -1,6 +1,5 @@
 const $ = (id) => document.getElementById(id),
-  localBase = "http://127.0.0.1:8765";
-let base = localBase;
+  base = "http://127.0.0.1:8765";
 const fields = ["profile", "company", "title", "url", "jd"];
 const bidUpdates = new Set();
 const portalApi = "https://rghs1-api-prod.rghs1.workers.dev";
@@ -17,14 +16,11 @@ let tabId = null,
   canAttach = false,
   deletionTarget = null,
   epoch = 0;
-async function api(path, options = {}, origin = base, key = token) {
-  const r = await fetch(origin + path, {
+async function api(path, options = {}) {
+  const r = await fetch(base + path, {
     ...options,
-    redirect: "error",
-    credentials: "omit",
     headers: {
-      Authorization: "Bearer " + key,
-      ...(origin === localBase ? {} : { "ngrok-skip-browser-warning": "1" }),
+      Authorization: "Bearer " + token,
       "Content-Type": "application/json",
       ...(options.headers || {})
     }
@@ -33,8 +29,8 @@ async function api(path, options = {}, origin = base, key = token) {
     const e = await r.json().catch(() => ({}));
     if (r.status === 401 && path !== "/api/health") {
       connected = false;
-      updateIndicator("connectionIcon", false, "Generator · Disconnected");
-      $("connection").textContent = "Reconnect using the current pairing key.";
+      updateIndicator("connectionIcon", false, "Local generator · Disconnected");
+      $("connection").textContent = "Reconnect using the current local pairing key.";
       renderBidActions();
     }
     throw Error(e.error || `HTTP ${r.status}`);
@@ -203,49 +199,24 @@ async function poll(seq, id) {
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
-async function connectGenerator(event, savedKey) {
+async function connectLocal(event) {
   event?.preventDefault();
-  const key = savedKey || $("key").value.trim();
-  const address = $("backendUrl").value.trim();
-  $("connect").disabled = true;
+  token = $("key").value.trim();
   try {
-    const url = new URL(address || localBase);
-    if (
-      (url.origin !== localBase && url.protocol !== "https:") ||
-      url.username ||
-      url.password ||
-      url.pathname !== "/" ||
-      url.search ||
-      url.hash
-    )
-      throw Error("Enter an HTTPS origin without a path, or leave blank for local.");
-    const permission = { origins: [url.protocol + "//" + url.hostname + "/*"] };
-    if (
-      url.origin !== localBase &&
-      !(await (event
-        ? chrome.permissions.request(permission)
-        : chrome.permissions.contains(permission)))
-    )
-      throw Error("Allow access to the generator host to connect.");
-    const h = await (await api("/api/health", {}, url.origin, key)).json();
-    if (url.origin !== localBase && (h.ai !== "api" || h.mode !== "remote"))
-      throw Error("Remote connections require the API launcher.");
-    await chrome.storage.session.set({ pairing: key, generatorOrigin: url.origin });
-    base = url.origin;
-    token = key;
+    const h = await (await api("/api/health")).json();
     connected = true;
+    await chrome.storage.session.set({ pairing: token });
     $("key").value = "";
     $("connection").textContent = "Connected · " + h.ai;
-    updateIndicator("connectionIcon", true, "Generator · " + h.ai);
+    updateIndicator("connectionIcon", true, "Local generator · " + h.ai);
   } catch (e) {
     connected = false;
-    updateIndicator("connectionIcon", false, "Generator · Disconnected");
+    updateIndicator("connectionIcon", false, "Local generator · Disconnected");
     $("connection").textContent = e.message;
   }
-  $("connect").disabled = false;
   await load();
 }
-$("connectionForm").onsubmit = connectGenerator;
+$("connectionForm").onsubmit = connectLocal;
 $("signIn").onclick = async () => {
   $("account").textContent = "Complete sign-in in the Big Ben tab.";
   $("signIn").disabled = true;
@@ -332,46 +303,18 @@ $("form").onsubmit = async (e) => {
     }
   }
 };
-$("folderSettings").onclick = () =>
-  chrome.tabs.create({ url: chrome.runtime.getURL("folder.html") });
-async function showFolder() {
-  try {
-    const folder = await pdfFolder.read();
-    $("folderStatus").textContent = folder
-      ? "Selected folder: " + folder.name
-      : "Using Chrome downloads";
-  } catch {
-    $("folderStatus").textContent = "Could not read folder settings.";
-  }
-}
-showFolder();
-window.addEventListener("focus", showFolder);
-$("folderSettings").addEventListener("focus", showFolder);
 $("download").onclick = async () => {
   if (locked) return;
   const job = draft.job;
   const profile = draft.profile;
   const sequence = epoch;
   try {
-    const folder = await pdfFolder.read();
-    const response = await api("/api/jobs/" + job + "/pdf");
-    const b = await response.blob();
-    const saved = folder
-      ? await pdfFolder.save(folder, JSON.parse(response.headers.get("X-PDF-Parts")), b)
-      : null;
+    const b = await (await api("/api/jobs/" + job + "/pdf")).blob();
     let receipt, exportError;
     try {
       receipt = await (await api("/api/jobs/" + job + "/export", { method: "POST" })).json();
     } catch (error) {
       exportError = error;
-    }
-    if (saved) {
-      if (sequence === epoch && draft.job === job)
-        $("status").textContent =
-          "Saved on this computer: " +
-          saved +
-          (exportError ? " · Backend copy failed: " + exportError.message : "");
-      return;
     }
     const u = URL.createObjectURL(b);
     const a = document.createElement("a");
@@ -397,7 +340,7 @@ $("retry").onclick = async () => {
 };
 $("reset").onclick = async () => {
   if (locked || bidUpdates.has(tabId)) return;
-  if (!confirm("Start a new generation? Existing PDF remains on the generator.")) return;
+  if (!confirm("Start a new generation? Existing PDF remains saved locally.")) return;
   delete draft.attached;
   delete draft.appliedAt;
   if (!draft.bidId) delete draft.deletedBid;
@@ -413,11 +356,10 @@ chrome.tabs.onUpdated.addListener((id, change) => {
   if (!locked && id === tabId && change.url && !draft.bidId && !draft.job && !draft.pending) load();
 });
 (async () => {
-  const s = await chrome.storage.session.get(["pairing", "generatorOrigin"]);
+  const s = await chrome.storage.session.get("pairing");
   if (s.pairing) {
-    if (s.generatorOrigin && s.generatorOrigin !== localBase)
-      $("backendUrl").value = s.generatorOrigin;
-    await connectGenerator(null, s.pairing);
+    $("key").value = s.pairing;
+    await connectLocal();
   } else await load();
 })();
 
@@ -463,7 +405,7 @@ async function updateBid(action) {
   )
     return;
   if (!connected) {
-    $("receipt").textContent = "Connect the resume generator first.";
+    $("receipt").textContent = "Connect the local resume generator first.";
     return;
   }
   const portalKey =
