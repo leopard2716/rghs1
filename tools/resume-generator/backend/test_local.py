@@ -12,51 +12,6 @@ class Tests(unittest.TestCase):
         server.init()
         with server.db() as c:c.execute('DELETE FROM jobs')
         self.p={'profile':'Noah','company':'Example Co','title':'Test Engineer','jd':'Local sample JD','url':'https://example.com/job/1','idem':'test-1'}
-    def test_work_and_backend_paths_match(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            profiles = root / 'profiles.json'
-            profiles.write_text(json.dumps({'Noah': {'pdf_filename': 'My Resume.pdf'}}))
-            source = root / 'source.pdf'
-            source.write_bytes(b'%PDF-test')
-            row = {'payload': json.dumps(dict(self.p, company='Example/Co')),
-                   'created': '2026-12-15T23:55:00-06:00', 'pdf': str(source)}
-            with patch.object(server, 'PROFILES', profiles), patch.object(server, 'download_folder', return_value=root):
-                parts = server.pdf_parts(row)
-                self.assertEqual(parts, ['Noah', '12-15-2026', 'Example_Co-Test Engineer', 'My Resume.pdf'])
-                self.assertEqual(server.export_pdf(row), root.joinpath(*parts))
-
-    def test_remote_access(self):
-        from http.client import HTTPConnection
-        from threading import Thread
-        with server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as http:
-            Thread(target=http.serve_forever, daemon=True).start()
-            try:
-                def health(**headers):
-                    conn = HTTPConnection(*http.server_address, timeout=3)
-                    conn.request('GET', '/api/health', headers=headers)
-                    response = conn.getresponse()
-                    data = json.loads(response.read())
-                    conn.close()
-                    return response.status, data
-
-                host = 'generator.example.com'
-                headers = {'Host': host, 'X-Forwarded-Proto': 'https',
-                           'Authorization': 'Bearer ' + server.TOKEN}
-                with patch.dict(os.environ, RGHS_REMOTE_HOST=host, RGHS_AI_MODE='api'):
-                    status, data = health(**headers)
-                    self.assertEqual((status, data['mode'], data['ai']), (200, 'remote', 'api'))
-                    self.assertEqual(health(**dict(headers, Authorization=''))[0], 401)
-                    self.assertEqual(health(**dict(headers, Host='wrong.example.com'))[0], 403)
-                    self.assertEqual(health(**{**headers, 'X-Forwarded-Proto': 'http'})[0], 403)
-                    os.environ['RGHS_AI_MODE'] = 'chatgpt'
-                    self.assertEqual(health(**headers)[0], 403)
-                    os.environ['RGHS_AI_MODE'] = 'api'
-                    del os.environ['RGHS_REMOTE_HOST']
-                    self.assertEqual(health(**headers)[0], 403)
-            finally:
-                http.shutdown()
-
     def test_deny_is_terminal_and_skips_render(self):
         server.PROFILES.write_text(json.dumps({'Noah': {'prompt': 'Check eligibility', 'style': 'Simple'}}))
         job_id = server.enqueue(self.p)

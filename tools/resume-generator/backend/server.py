@@ -1,4 +1,4 @@
-"""Loopback generator with optional HTTPS proxy access in API mode."""
+"""Local-only first release. No BigBen mutations or external sharing."""
 import filecmp, shutil
 import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
 from pathlib import Path
@@ -110,18 +110,14 @@ def pdf_filename(profile):
     return safe_component(stem).rstrip(' .') + '.pdf'
 
 
-def pdf_parts(row):
+def export_pdf(row):
     job = json.loads(row['payload'])
     date = datetime.fromisoformat(row['created']).strftime('%m-%d-%Y')
     company = safe_component(job['company'])[:45].rstrip(' .')
     title = safe_component(job['title'])[:50].rstrip(' .')
-    return [safe_component(job['profile']), date, company + '-' + title, pdf_filename(job['profile'])]
-
-
-def export_pdf(row):
-    *parts, filename = pdf_parts(row)
-    folder = download_folder().joinpath(*parts)
+    folder = download_folder() / safe_component(job['profile']) / date / (company + '-' + title)
     folder.mkdir(parents=True, exist_ok=True)
+    filename = pdf_filename(job['profile'])
     source = Path(row['pdf'])
     with export_lock, source.open('rb') as original:
         number = 1
@@ -238,16 +234,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self,status,data):
         b=json.dumps(data).encode(); self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
     def authorized(self):
-        host = self.headers.get('Host', '')
-        local = host == f'127.0.0.1:{PORT}' and not any(
-            k in self.headers for k in ('X-Forwarded-For', 'X-Forwarded-Host', 'Forwarded', 'X-Forwarded-Proto'))
-        remote = (os.getenv('RGHS_AI_MODE') == 'api'
-                  and bool(host) and host == os.getenv('RGHS_REMOTE_HOST')
-                  and self.headers.get('X-Forwarded-Proto') == 'https'
-                  and self.headers.get('X-Forwarded-Host', host) == host)
-        if not (local or remote):
-            self.reply(403, {'error': 'Generator origin is not enabled'})
-            return False
+        if self.headers.get('Host')!=f'127.0.0.1:{PORT}' or any(self.headers.get(k) for k in ('X-Forwarded-For','X-Forwarded-Host','Forwarded')):
+            self.reply(403,{'error':'Local access only; remote tunnel unsupported'});return False
         if not hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+TOKEN):self.reply(401,{'error':'Local pairing required'});return False
         return True
     def do_GET(self):
@@ -259,14 +247,14 @@ class Handler(BaseHTTPRequestHandler):
             if result is None:
                 return self.reply(404, {'error': 'Local eligibility check expired. Start a new check.'})
             return self.reply(200, result)
-        if self.path=='/api/health':return self.reply(200,{'mode':'remote' if self.headers.get('X-Forwarded-Proto') else 'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'jobEligibility':os.getenv('RGHS_AI_MODE')=='chatgpt','productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
+        if self.path=='/api/health':return self.reply(200,{'mode':'local','ai':os.getenv('RGHS_AI_MODE','demo'),'profiles':NAMES,'jobEligibility':True,'productionWrites':os.getenv('RGHS_AI_MODE','demo') in ('api','chatgpt')})
         m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})(/pdf)?',self.path)
         if not m:return self.reply(404,{'error':'Not found'})
         with db() as c:row=c.execute('SELECT * FROM jobs WHERE id=?',(m[1],)).fetchone()
         if row is None:return self.reply(404,{'error':'Not found'})
         if m[2]:
             if row['status']!='completed':return self.reply(409,{'error':'Not completed'})
-            b=Path(row['pdf']).read_bytes();self.send_response(200);self.send_header('Content-Type','application/pdf');self.send_header('X-PDF-Parts', json.dumps(pdf_parts(row)));self.send_header('Content-Disposition','attachment; filename="resume.pdf"');self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b);return
+            b=Path(row['pdf']).read_bytes();self.send_response(200);self.send_header('Content-Type','application/pdf');self.send_header('Content-Disposition','attachment; filename="resume.pdf"');self.send_header('Content-Length',str(len(b)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b);return
         self.reply(200,public(row))
     def do_POST(self):
         if not self.authorized():return
@@ -360,13 +348,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, result)
 
 if __name__=='__main__':
-    remote_host = os.getenv('RGHS_REMOTE_HOST') if os.getenv('RGHS_AI_MODE') == 'api' else None
-    if remote_host and (not re.fullmatch(r'[a-z0-9.-]+', remote_host)
-                        or not os.getenv('OPENAI_API_KEY') or not os.getenv('OPENAI_MODEL')):
-        raise SystemExit('Set RGHS_REMOTE_HOST to the hostname only, plus OPENAI_API_KEY and OPENAI_MODEL.')
     init();threading.Thread(target=worker,daemon=True).start()
-    print(f'Generator: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\nBig Ben attachment requires bidder confirmation.',flush=True)
-    if remote_host: print(f"Remote API enabled for https://{remote_host}", flush=True)
+    print(f'Local test backend: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\nBig Ben attachment requires bidder confirmation. Do not expose via ngrok.',flush=True)
     server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
