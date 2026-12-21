@@ -1,4 +1,5 @@
 """Local-only first release. No BigBen mutations or external sharing."""
+import errno, socket
 import filecmp, shutil
 import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
 from pathlib import Path
@@ -11,7 +12,8 @@ from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('RGHS_DATA', str(ROOT/'data'))).resolve()
 DATA.mkdir(parents=True,exist_ok=True)
-DB=DATA/'queue.sqlite3'
+SETTINGS_DB = DATA / 'queue.sqlite3'
+DB = SETTINGS_DB
 PROFILES=DATA/'profiles.json'
 NAMES=('Frank','Leo','Liam','Noah')
 if not PROFILES.exists():
@@ -21,8 +23,8 @@ PORT=int(os.getenv('RGHS_PORT','8765'))
 STOP=threading.Event()
 
 @contextmanager
-def db():
-    c=sqlite3.connect(DB,timeout=10); c.row_factory=sqlite3.Row
+def db(path=None):
+    c=sqlite3.connect(path or DB,timeout=10); c.row_factory=sqlite3.Row
     try:
         with c: yield c
     finally: c.close()
@@ -85,7 +87,7 @@ def safe_component(s):
     return s
 
 def download_folder():
-    with db() as c:
+    with db(SETTINGS_DB) as c:
         c.execute('CREATE TABLE IF NOT EXISTS local_settings(name TEXT PRIMARY KEY, value TEXT NOT NULL)')
         row = c.execute("SELECT value FROM local_settings WHERE name='download_folder'").fetchone()
     return Path(row['value']) if row else DATA / 'RGHS'
@@ -96,7 +98,7 @@ def set_download_folder(path):
     if not folder.is_absolute() or not folder.is_dir():
         raise ValueError('Choose an existing folder.')
     download_folder()
-    with db() as c:
+    with db(SETTINGS_DB) as c:
         c.execute("INSERT OR REPLACE INTO local_settings VALUES ('download_folder', ?)", (str(folder),))
 
 
@@ -347,10 +349,48 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(502, {'error': str(error)})
         return self.reply(200, result)
 
-if __name__=='__main__':
-    init();threading.Thread(target=worker,daemon=True).start()
-    print(f'Local test backend: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\nBig Ben attachment requires bidder confirmation. Do not expose via ngrok.',flush=True)
-    server=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
-    try:server.serve_forever()
-    except KeyboardInterrupt:pass
-    finally:STOP.set();server.server_close()
+class LocalServer(ThreadingHTTPServer):
+    # HTTPServer normally enables address reuse, which allows duplicate
+    # listeners on Windows. Claim the socket before touching the job queue.
+    allow_reuse_address = os.name != 'nt'  # Allow quick restarts after TIME_WAIT on Unix.
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def listen(first_port):
+    if not 1 <= first_port <= 65535:
+        raise ValueError('RGHS_PORT must be between 1 and 65535.')
+    for port in range(first_port, 65536):
+        try:
+            return LocalServer(('127.0.0.1', port), Handler)
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE and getattr(error, 'winerror', None) not in (10013, 10048):
+                raise
+    raise OSError(f'No available local port starting at {first_port}.')
+
+
+def main():
+    global PORT, TOKEN, DB
+    with listen(PORT) as server:
+        PORT = server.server_port
+        if PORT != 8765:
+            TOKEN = f'rghs.{PORT}.{TOKEN}'
+            DB = DATA / f'queue-{PORT}.sqlite3'
+        init()
+        threading.Thread(target=worker, daemon=True).start()
+        print(f'Local backend: http://127.0.0.1:{PORT}\nPairing key: {TOKEN}\n'
+              'Big Ben attachment requires bidder confirmation. Do not expose via ngrok.', flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            STOP.set()
+
+
+if __name__ == '__main__':
+    main()

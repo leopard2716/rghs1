@@ -1,4 +1,10 @@
-# Big Ben Resume Generator 0.2.7
+# Big Ben Resume Generator 0.3.5
+
+## Running multiple backends
+
+Start the same launcher in two PowerShell windows. Paste each window’s complete pairing key into a different Chrome profile. The extension selects the port automatically and shows it after connecting. Windows in the same Chrome profile share extension session storage. After restarting a backend, pair again with its fresh key. Use the same key in that profile’s Job Eligibility Guard if installed.
+
+Each port has a separate worker and persistent queue. Port 8765 keeps the original queue, and other ports use `queue-<port>.sqlite3`. To resume existing jobs, reconnect to the same port. Profiles, AI credentials, logs and export settings are shared within an installation. For fully separate files and accounts, use separate installations or set `RGHS_DATA` to a different directory in each shell before configuring and starting the generator.
 
 Run **edit-profiles.cmd → Choose resume download folder** once per installation. The selection is saved immediately. Clicking **Download PDF** also saves a copy under `<folder>/<profile>/<MM-DD-YYYY>/<company>-<job title>/<profile filename>.pdf`. The date is the generation request's Central date. In edit-profiles.cmd, select a profile, set **Resume PDF filename**, and click **Save profiles**. The default is the profile name followed by “ Resume.pdf”. Different PDF contents sharing a name receive a numbered suffix. Repeated clicks reuse a matching copy. Each tab uses its own generation record. The default folder is `backend/data/RGHS`.
 
@@ -21,7 +27,7 @@ To upgrade, stop the local server, replace the application files while retaining
 ## Windows installation (Python 3.11+ and Chrome)
 
 1. Extract the ZIP to a private local directory, not a shared cloud folder. Install Python with the Windows `py` launcher if needed.
-2. Double-click `start-windows.cmd`. It creates a virtual environment, installs dependencies and Playwright Chromium, then starts the backend on `127.0.0.1:8765`. Copy the displayed local pairing key into the extension; do not send it to another user. The key changes on restart. The backend is a console application, with a separate native profile editor.
+2. Double-click `start-windows.cmd`. It creates a virtual environment, installs dependencies and Playwright Chromium, then starts the backend on `127.0.0.1:8765` or the next available port. Copy the displayed local pairing key into the extension; do not send it to another user. The key changes on restart. The backend is a console application, with a separate native profile editor.
 3. In Chrome, visit `chrome://extensions`, enable Developer mode, select Load unpacked, and choose the extracted `extension` directory. Repeat for each local Chrome profile if desired. Open a normal HTTPS job page, click the extension toolbar icon, sign in to Big Ben, paste the local pairing key, and click Connect.
 4. Select a profile, enter company/title/JD, and click Generate resume. The current tab URL is captured automatically. The queue runs one worker; requests survive panel closure and are stored in SQLite. Download when completed. For an explicitly marked **TEST DOCUMENT — NOT A RESUME** without AI usage, start the backend with `start-demo.cmd` instead. The normal launcher uses ChatGPT. Demo generation is local.
 5. Use `edit-profiles.cmd` to save static prompts and style guides locally. Each profile requires both fields for real AI generation. Candidate facts must be accurate and authorized. Review generated content before using it.
