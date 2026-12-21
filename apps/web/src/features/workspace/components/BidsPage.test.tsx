@@ -120,3 +120,31 @@ it("shows the admin recorder below the bidder name in the bidder cell", () => {
   expect(markup).toContain(">Joe</span></td>");
   expect(markup).not.toContain("Imported:");
 });
+
+it("includes the owned record ID in both table and detail links for the same job URL", () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } }
+  });
+  const params = new URLSearchParams("bidId=bid-2");
+  client.setQueryData(
+    ["tracking-bids", "big-ben", "member-1", trackingListQueryFromParams(params)],
+    {
+      ...bidData,
+      bids: bidData.bids.map((bid) => ({ ...bid, canEdit: false }))
+    }
+  );
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/big-ben/bids?bidId=bid-2"]}>
+        <BidsPage
+          session={session}
+          workspaceSession={workspaceSession}
+          onRecoverPassword={() => undefined}
+          onSignOut={() => undefined}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  expect(html.match(/data-rghs-bid-id="bid-1"/g)).toHaveLength(1);
+  expect(html.match(/data-rghs-bid-id="bid-2"/g)).toHaveLength(2);
+});

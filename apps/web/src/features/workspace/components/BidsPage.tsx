@@ -1308,6 +1308,11 @@ export function BidsPage({
                               className="record-link"
                               href={bid.jobLink}
                               data-job-eligibility-link={slug === "big-ben" ? "" : undefined}
+                              data-rghs-bid-id={
+                                slug === "big-ben" && bid.createdByMemberId === memberId
+                                  ? bid.id
+                                  : undefined
+                              }
                               target="_blank"
                               rel="noreferrer"
                             >
@@ -1366,6 +1371,11 @@ export function BidsPage({
                     className="record-link"
                     href={selectedBid.jobLink}
                     data-job-eligibility-link={slug === "big-ben" ? "" : undefined}
+                    data-rghs-bid-id={
+                      slug === "big-ben" && selectedBid.createdByMemberId === memberId
+                        ? selectedBid.id
+                        : undefined
+                    }
                     target="_blank"
                     rel="noreferrer"
                   >
