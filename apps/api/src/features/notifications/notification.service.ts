@@ -1,3 +1,4 @@
+import { requirePortalAccess } from "../workspace/maintenance";
 import type { AuthUser } from "../../auth/auth.types";
 import { apiError } from "../../errors";
 import { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
@@ -60,6 +61,13 @@ export class NotificationService {
   }
 
   async markRead(user: AuthUser, notificationId: string) {
+    const [target] = await this.supabase.select<Pick<NotificationRow, "workspace_id">>(
+      "notifications",
+      "workspace_id",
+      { id: `eq.${notificationId}`, recipient_auth_user_id: `eq.${user.id}` }
+    );
+    if (target?.workspace_id)
+      await requirePortalAccess(this.supabase, user.id, { p_workspace: target.workspace_id });
     const [notification] = await this.supabase.update<NotificationRow>(
       "notifications",
       { read_at: new Date().toISOString() },
@@ -242,7 +250,7 @@ export class NotificationService {
     }
     const members = await this.supabase.select<WorkspaceMemberRow>(
       "workspace_members",
-      "id,workspace_id,auth_user_id,display_name,email,status,created_at,updated_at,deleted_at",
+      "id,workspace_id,auth_user_id,display_name,email,status,maintenance_enabled,created_at,updated_at,deleted_at",
       {
         workspace_id: `eq.${workspace.id}`,
         auth_user_id: `eq.${authUserId}`,
@@ -253,6 +261,10 @@ export class NotificationService {
     if (!members.length) {
       throw apiError(403, "Active workspace membership is required.", "workspace_access_required");
     }
+    if (members[0]?.maintenance_enabled)
+      await requirePortalAccess(this.supabase, members[0].auth_user_id, {
+        p_workspace: members[0].workspace_id
+      });
     return workspace;
   }
 

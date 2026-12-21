@@ -1,11 +1,13 @@
+import { getWorkspaceAuthUser } from "./maintenance";
 import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
-import { authTokenFromHeader, getAuthUser, requireAal2 } from "../../auth/supabase-auth.service";
+import { authTokenFromHeader, requireAal2 } from "../../auth/supabase-auth.service";
 import type { ApiBindings, ApiContext, ApiVariables } from "../../app.types";
 import { requireSupabaseConfig } from "../../config/env";
 import { ApiError, jsonError } from "../../errors";
 import { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
 import {
+  memberMaintenanceInput,
   workspaceAccountInput,
   workspaceMemberRolesInput,
   workspaceMemberStatusInput,
@@ -37,7 +39,7 @@ async function requireAuthUser(c: ApiContext, options: { requireMfa?: boolean } 
     requireAal2(token);
   }
 
-  return c.get("impersonatedUser") ?? getAuthUser(config, token);
+  return c.get("impersonatedUser") ?? getWorkspaceAuthUser(config, token, c.req.param("slug")!);
 }
 
 function routeError(c: ApiContext, error: unknown) {
@@ -240,6 +242,27 @@ export function registerWorkspaceRoutes(app: ApiApp): void {
       return routeError(c, error);
     }
   });
+
+  app.patch(
+    "/v1/workspaces/:slug/admin/members/:memberId/maintenance",
+    zValidator("json", memberMaintenanceInput),
+    async (c) => {
+      try {
+        const user = await requireAuthUser(c, { requireMfa: true });
+        const service = workspaceAccessService(c.env);
+        return c.json(
+          await service.updateMemberMaintenance(
+            c.req.param("slug"),
+            c.req.param("memberId"),
+            user,
+            c.req.valid("json").enabled
+          )
+        );
+      } catch (error) {
+        return routeError(c, error);
+      }
+    }
+  );
 
   app.patch(
     "/v1/workspaces/:slug/admin/members/:memberId/status",

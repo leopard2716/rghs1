@@ -20,6 +20,7 @@ import {
   deleteWorkspaceMember,
   fetchWorkspaceMembers,
   updateWorkspaceMemberRoles,
+  updateMemberMaintenance,
   updateWorkspaceMemberStatus,
   type WorkspaceMemberSummary,
   type WorkspaceMembersResponse,
@@ -28,7 +29,7 @@ import {
 import { displayDate } from "../../../utils/datetime";
 import { WorkspaceShell } from "./WorkspaceShell";
 
-type MemberPendingAction = "approve" | "reject" | "disable" | "delete" | "roles";
+type MemberPendingAction = "approve" | "reject" | "disable" | "delete" | "roles" | "maintenance";
 
 export function WorkspaceUsersPage({
   session,
@@ -49,6 +50,14 @@ export function WorkspaceUsersPage({
   const membersQuery = useQuery({
     queryKey: ["workspace-members", slug, memberId],
     queryFn: () => fetchWorkspaceMembers(session, slug)
+  });
+  const maintenanceMutation = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      updateMemberMaintenance(session, slug, id, enabled),
+    onSuccess: async () => {
+      await membersQuery.refetch();
+    },
+    onSettled: (_data, _error, { id }) => endMemberAction(id)
   });
   const statusMutation = useMutation({
     mutationFn: ({
@@ -103,7 +112,11 @@ export function WorkspaceUsersPage({
   }
 
   const mutationError =
-    statusMutation.error ?? rolesMutation.error ?? deleteMutation.error ?? impersonation.error;
+    maintenanceMutation.error ??
+    statusMutation.error ??
+    rolesMutation.error ??
+    deleteMutation.error ??
+    impersonation.error;
 
   return (
     <WorkspaceShell
@@ -136,6 +149,10 @@ export function WorkspaceUsersPage({
           </button>
         </div>
 
+        <p>
+          Maintenance mode shows the selected user a maintenance notice and blocks portal access.
+          Admins can still impersonate that user.
+        </p>
         {membersQuery.isError ? (
           <p className="form-error">{errorMessage(membersQuery.error)}</p>
         ) : null}
@@ -156,6 +173,7 @@ export function WorkspaceUsersPage({
                   <th>Roles</th>
                   <th>Registered</th>
                   <th>Account</th>
+                  <th>Maintenance</th>
                   <th>Impersonation</th>
                 </tr>
               </thead>
@@ -167,6 +185,13 @@ export function WorkspaceUsersPage({
                     data={membersQuery.data}
                     pendingAction={pendingActions[member.id]}
                     startingImpersonation={impersonation.isPending}
+                    onMaintenance={() => {
+                      if (beginMemberAction(member.id, "maintenance"))
+                        maintenanceMutation.mutate({
+                          id: member.id,
+                          enabled: !member.maintenanceEnabled
+                        });
+                    }}
                     onImpersonate={() => impersonation.mutate(member.id)}
                     onStatus={(status, action) => {
                       if (beginMemberAction(member.id, action)) {
@@ -202,6 +227,7 @@ function WorkspaceMemberRow({
   data,
   pendingAction,
   startingImpersonation,
+  onMaintenance,
   onImpersonate,
   onStatus,
   onRoles,
@@ -211,10 +237,11 @@ function WorkspaceMemberRow({
   data: WorkspaceMembersResponse;
   pendingAction?: MemberPendingAction;
   startingImpersonation: boolean;
+  onMaintenance: () => void;
   onImpersonate: () => void;
   onStatus: (
     status: "active" | "rejected" | "disabled",
-    action: Exclude<MemberPendingAction, "delete" | "roles">
+    action: Exclude<MemberPendingAction, "delete" | "roles" | "maintenance">
   ) => void;
   onRoles: (roleKeys: string[]) => void;
   onDelete: () => void;
@@ -353,6 +380,23 @@ function WorkspaceMemberRow({
         )}
       </td>
       <td>
+        {isSelf || member.roleKeys.includes("admin") ? (
+          "Exempt"
+        ) : (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={member.maintenanceEnabled}
+            aria-label={`Maintenance mode for ${member.displayName}`}
+            className={`${member.maintenanceEnabled ? "primary-action" : "secondary-action"} compact-action`}
+            disabled={locked}
+            onClick={onMaintenance}
+          >
+            {member.maintenanceEnabled ? "On" : "Off"}
+          </button>
+        )}
+      </td>
+      <td>
         {!isSelf &&
         member.status === "active" &&
         member.roleKeys.includes("bidder") &&
@@ -384,6 +428,7 @@ async function refreshWorkspaceData(queryClient: QueryClient, slug: string): Pro
 }
 
 function memberActionLabel(action: MemberPendingAction): string {
+  if (action === "maintenance") return "Saving maintenance mode";
   if (action === "approve") return "Approving account";
   if (action === "reject") return "Denying registration";
   if (action === "disable") return "Disabling account";

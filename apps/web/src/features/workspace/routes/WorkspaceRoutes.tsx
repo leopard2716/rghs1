@@ -225,6 +225,9 @@ function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
       scopedSession?.accessToken.slice(-12)
     ],
     queryFn: () => fetchWorkspaceMembership(scopedSession as AuthSession, workspaceSlug),
+    refetchInterval: 30000,
+    refetchOnWindowFocus: "always",
+    retry: false,
     enabled: Boolean(workspaceSlug) && Boolean(scopedSession)
   });
 
@@ -248,6 +251,7 @@ function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
     return <LoadingSurface label="Checking workspace access" />;
   }
 
+  if (isMaintenance(membershipQuery.error)) return <MaintenanceNotice onSignOut={handleSignOut} />;
   if (membershipQuery.isError || !membershipQuery.data) {
     return (
       <AccessErrorPanel
@@ -296,6 +300,22 @@ function WorkspaceProtectedRoute({ view }: { view: WorkspaceView }) {
         onSignOut={handleSignOut}
       />
     </MfaGate>
+  );
+}
+
+function isMaintenance(error: unknown) {
+  return error instanceof UserFacingError && error.code === "workspace_maintenance";
+}
+
+function MaintenanceNotice({ onSignOut }: { onSignOut: () => void }) {
+  return (
+    <AccessErrorPanel
+      eyebrow="Maintenance"
+      title="This site is under maintenance"
+      detail="Please contact your administrator for more information."
+      actionLabel="Sign out"
+      onAction={onSignOut}
+    />
   );
 }
 
@@ -365,6 +385,8 @@ function WorkspaceContent({ session, workspaceSlug, view, onSignOut }: Workspace
     return <LoadingSurface label="Opening workspace" />;
   }
 
+  if (isMaintenance(workspaceSessionQuery.error))
+    return <MaintenanceNotice onSignOut={onSignOut} />;
   if (workspaceSessionQuery.isError || !workspaceSessionQuery.data) {
     return (
       <AccessErrorPanel

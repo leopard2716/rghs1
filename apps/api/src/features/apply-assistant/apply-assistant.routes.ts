@@ -1,6 +1,7 @@
+import { getWorkspaceAuthUser } from "../workspace/maintenance";
 import type { Hono } from "hono";
 import { z } from "zod";
-import { authTokenFromHeader, getAuthUser, requireAal2 } from "../../auth/supabase-auth.service";
+import { authTokenFromHeader, requireAal2 } from "../../auth/supabase-auth.service";
 import type { ApiBindings, ApiContext, ApiVariables } from "../../app.types";
 import { requireSupabaseConfig } from "../../config/env";
 import { ApiError, apiError, jsonError } from "../../errors";
@@ -259,7 +260,7 @@ async function supabaseUserContext(c: ApiContext) {
 
   requireAal2(token);
   return {
-    user: await getAuthUser(config, token),
+    user: await getWorkspaceAuthUser(config, token, c.req.param("slug")!),
     service: serviceForContext(c)
   };
 }

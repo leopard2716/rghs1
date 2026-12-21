@@ -231,3 +231,62 @@ function memberRow(workspaceId: string): WorkspaceMemberRow {
     deleted_at: null
   };
 }
+
+describe("member maintenance", () => {
+  function setup(admins: string[]) {
+    const update = vi.fn(async (_table: string, patch: Record<string, unknown>) => [
+      { id: "target", status: "active", ...patch }
+    ]);
+    const insert = vi.fn();
+    const select = vi.fn(
+      async (table: string, _fields: string, filters: Record<string, string>) => {
+        if (table === "workspaces") return [{ id: "team" }];
+        if (table === "workspace_members") return [{ id: filters.id ? "target" : "actor" }];
+        if (table === "workspace_roles") return [{ id: "r", key: "admin" }];
+        if (table === "workspace_member_roles")
+          return admins.includes(filters.member_id!.slice(3)) ? [{ role_id: "r" }] : [];
+        throw Error(table);
+      }
+    );
+    const service = new WorkspaceAccessService({
+      select,
+      update,
+      insert
+    } as unknown as SupabaseRestClient);
+    return {
+      update,
+      insert,
+      change: (enabled: boolean) =>
+        service.updateMemberMaintenance("team", "target", { id: "user" }, enabled)
+    };
+  }
+
+  it.each([true, false])(
+    "saves and audits maintenance=%s independently of approval",
+    async (enabled) => {
+      const { change, update, insert } = setup(["actor"]);
+      expect((await change(enabled)).member).toMatchObject({
+        maintenanceEnabled: enabled,
+        status: "active"
+      });
+      expect(update).toHaveBeenCalledWith(
+        "workspace_members",
+        { maintenance_enabled: enabled, updated_at: expect.any(String) },
+        { id: "eq.target", workspace_id: "eq.team", deleted_at: "is.null" }
+      );
+      expect(insert).toHaveBeenCalledWith("audit_logs", [
+        expect.objectContaining({ target_id: "target", metadata: { enabled } })
+      ]);
+    }
+  );
+
+  it("requires an admin and exempts admin accounts", async () => {
+    for (const admins of [[], ["actor", "target"]]) {
+      const { change, update } = setup(admins);
+      await expect(change(true)).rejects.toMatchObject({
+        code: admins.length ? "maintenance_admin_exempt" : "workspace_admin_required"
+      });
+      expect(update).not.toHaveBeenCalled();
+    }
+  });
+});

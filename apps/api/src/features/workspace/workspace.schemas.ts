@@ -47,3 +47,5 @@ export const interviewInput = z.object({
 
 export type ApplicationInput = z.infer<typeof applicationInput>;
 export type InterviewInput = z.infer<typeof interviewInput>;
+
+export const memberMaintenanceInput = z.object({ enabled: z.boolean() }).strict();

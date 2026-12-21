@@ -1,3 +1,4 @@
+import { requirePortalAccess } from "./maintenance";
 import { apiError } from "../../errors";
 import { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
 import type { WorkspaceMemberRow } from "./workspace-access.types";
@@ -18,7 +19,7 @@ export class WorkspaceTenantGuardService {
       }),
       this.supabase.select<WorkspaceMemberRow>(
         "workspace_members",
-        "id,workspace_id,auth_user_id,display_name,email,status,created_at,updated_at,deleted_at",
+        "id,workspace_id,auth_user_id,display_name,email,status,maintenance_enabled,created_at,updated_at,deleted_at",
         {
           workspace_id: `eq.${workspaceId}`,
           auth_user_id: `eq.${authUserId}`,
@@ -36,6 +37,10 @@ export class WorkspaceTenantGuardService {
       throw apiError(403, "Active workspace membership is required.", "workspace_access_required");
     }
 
+    if (member[0]?.maintenance_enabled)
+      await requirePortalAccess(this.supabase, member[0].auth_user_id, {
+        p_workspace: member[0].workspace_id
+      });
     return member[0];
   }
 

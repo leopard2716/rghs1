@@ -58,6 +58,7 @@ describe("RGHS1 API", () => {
             email: "member@example.com"
           });
         }
+        if (url.endsWith("/rpc/workspace_member_in_maintenance")) return Response.json(false);
         if (url.includes("/rest/v1/workspaces?")) {
           return Response.json([
             {

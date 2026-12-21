@@ -1,10 +1,11 @@
+import { getWorkspaceAuthUser } from "../workspace/maintenance";
 import { CompanyBlacklistService } from "./company-blacklist.service";
 import { companyResetKey, isUnknownCompanyName } from "@rghs1/domain";
 import { z } from "zod";
 import { ApplicationRulesService } from "./application-rules.service";
 import { zValidator } from "@hono/zod-validator";
 import type { Hono } from "hono";
-import { authTokenFromHeader, getAuthUser, requireAal2 } from "../../auth/supabase-auth.service";
+import { authTokenFromHeader, requireAal2 } from "../../auth/supabase-auth.service";
 import type { ApiBindings, ApiContext, ApiVariables } from "../../app.types";
 import { requireSupabaseConfig } from "../../config/env";
 import { ApiError, jsonError } from "../../errors";
@@ -1047,7 +1048,9 @@ async function requestContext(c: ApiContext) {
   }
 
   requireAal2(token);
-  const user = c.get("impersonatedUser") ?? (await getAuthUser(supabaseConfig, token));
+  const user =
+    c.get("impersonatedUser") ??
+    (await getWorkspaceAuthUser(supabaseConfig, token, c.req.param("slug")!));
   return {
     user,
     service: new TrackingService(new SupabaseRestClient(supabaseConfig))
