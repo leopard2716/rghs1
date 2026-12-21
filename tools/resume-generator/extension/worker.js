@@ -6,6 +6,20 @@ const applyPath = "/v1/workspaces/big-ben/apply-assistant";
 const bidIdPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const signInKey = "bigBenSignIn";
 
+// Chrome does not inject new content scripts into tabs open during install or reload.
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: portalOrigin + "/*" });
+  for (const tab of tabs) {
+    if (tab.id == null || tab.discarded) continue;
+    await chrome.scripting
+      .executeScript({
+        target: { tabId: tab.id },
+        files: ["portal-open.js"]
+      })
+      .catch(() => {}); // Tab may have closed or navigated.
+  }
+});
+
 async function openBid(message, sender) {
   const { bidId, url } = message;
   const destination = new URL(url);
