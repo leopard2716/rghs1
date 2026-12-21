@@ -13,6 +13,7 @@ export type WorkspaceMemberRow = {
   display_name: string;
   email: string;
   status: "active" | "invited" | "pending" | "rejected" | "disabled";
+  maintenance_enabled?: boolean;
   avatar_storage_key?: string | null;
   avatar_mime_type?: string | null;
   avatar_updated_at?: string | null;

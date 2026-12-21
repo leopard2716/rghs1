@@ -17,7 +17,7 @@ import type {
 } from "./workspace-access.types";
 
 const workspaceMemberFields =
-  "id,workspace_id,auth_user_id,display_name,email,status,avatar_storage_key,avatar_mime_type,avatar_updated_at,created_at,updated_at,deleted_at";
+  "id,workspace_id,auth_user_id,display_name,email,status,maintenance_enabled,avatar_storage_key,avatar_mime_type,avatar_updated_at,created_at,updated_at,deleted_at";
 const maxAvatarSizeBytes = 2 * 1024 * 1024;
 const avatarMimeTypes = new Map([
   ["image/png", "png"],
@@ -283,6 +283,40 @@ export class WorkspaceAccessService {
           return statusDifference || left.display_name.localeCompare(right.display_name);
         })
         .map((member) => this.memberResponse(member, roleKeysByMember.get(member.id) ?? []))
+    };
+  }
+
+  async updateMemberMaintenance(slug: string, memberId: string, user: AuthUser, enabled: boolean) {
+    const workspace = await this.getWorkspaceBySlug(slug);
+    const actor = await this.requireWorkspaceAdmin(workspace.id, user.id);
+    const target = await this.requireWorkspaceMemberById(workspace.id, memberId);
+    const roles = await this.rolesForMember(workspace.id, target.id);
+    if (enabled && (actor.id === target.id || roles.some((role) => role.key === "admin"))) {
+      throw apiError(
+        409,
+        "Maintenance mode cannot block administrators.",
+        "maintenance_admin_exempt"
+      );
+    }
+    const [updated] = await this.supabase.update<WorkspaceMemberRow>(
+      "workspace_members",
+      { maintenance_enabled: enabled, updated_at: new Date().toISOString() },
+      { workspace_id: `eq.${workspace.id}`, id: `eq.${target.id}`, deleted_at: "is.null" }
+    );
+    if (!updated) throw apiError(409, "Member could not be updated.", "maintenance_update_failed");
+    await this.writeAudit(
+      workspace.id,
+      user.id,
+      actor.id,
+      "workspace.member.maintenance",
+      target.id,
+      { enabled }
+    );
+    return {
+      member: this.memberResponse(
+        updated,
+        roles.map((role) => role.key)
+      )
     };
   }
 
@@ -815,6 +849,7 @@ export class WorkspaceAccessService {
       email: member.email,
       displayName: member.display_name,
       status: member.status,
+      maintenanceEnabled: member.maintenance_enabled ?? false,
       roleKeys: roleKeys.filter((roleKey) => roleKey !== "viewer").sort(),
       avatarUpdatedAt: member.avatar_updated_at ?? null,
       avatarMimeType: member.avatar_mime_type ?? null,

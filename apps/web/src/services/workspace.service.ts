@@ -64,6 +64,7 @@ export type WorkspaceMembership = {
 };
 
 export type WorkspaceMemberSummary = {
+  maintenanceEnabled: boolean;
   id: string;
   email: string;
   displayName: string;
@@ -274,6 +275,25 @@ export async function fetchWorkspaceMembers(
   );
 
   return parseJson<WorkspaceMembersResponse>(response);
+}
+
+export async function updateMemberMaintenance(
+  session: AuthSession,
+  slug: string,
+  memberId: string,
+  enabled: boolean
+): Promise<{ member: WorkspaceMemberSummary }> {
+  const response = await authenticatedApiFetch(
+    session,
+    `${apiBaseUrl}/v1/workspaces/${slug}/admin/members/${memberId}/maintenance`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify({ enabled })
+    }
+  );
+
+  return parseJson<{ member: WorkspaceMemberSummary }>(response);
 }
 
 export async function updateWorkspaceMemberStatus(

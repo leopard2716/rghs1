@@ -1,3 +1,4 @@
+import { requirePortalAccess } from "../workspace/maintenance";
 import { applicationEligibility, type ApplicationRow } from "../tracking/application-eligibility";
 import { isExpiredImport } from "../tracking/application-eligibility";
 import { ApplicationRulesService } from "../tracking/application-rules.service";
@@ -1458,7 +1459,7 @@ export class ApplyAssistantService {
       }),
       this.supabase.select<WorkspaceMemberRow>(
         "workspace_members",
-        "id,workspace_id,auth_user_id,display_name,email,status,created_at,updated_at,deleted_at",
+        "id,workspace_id,auth_user_id,display_name,email,status,maintenance_enabled,created_at,updated_at,deleted_at",
         {
           id: `eq.${memberId}`,
           workspace_id: `eq.${workspaceId}`,
@@ -1476,6 +1477,10 @@ export class ApplyAssistantService {
       );
     }
 
+    if (member[0]?.maintenance_enabled)
+      await requirePortalAccess(this.supabase, member[0].auth_user_id, {
+        p_workspace: member[0].workspace_id
+      });
     return member[0];
   }
 

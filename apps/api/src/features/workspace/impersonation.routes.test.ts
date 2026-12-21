@@ -1,3 +1,4 @@
+import { WorkspaceAccessService } from "./workspace-access.service";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp } from "../../app";
 import { ApplicationRulesService } from "../tracking/application-rules.service";
@@ -116,4 +117,44 @@ it("requires MFA to start and rejects tagged administrator or account routes", a
     displayName: "A Bidder",
     expiresAt: "2026-11-24T12:30:00Z"
   });
+});
+
+it("blocks direct bidder access while allowing a verified impersonation of that bidder", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/auth/v1/user"))
+        return Response.json({
+          id: new Headers(init.headers).get("authorization") === token("aal2") ? "bidder" : "admin"
+        });
+      const args = JSON.parse(String(init.body));
+      if (url.endsWith("/rpc/workspace_member_in_maintenance")) {
+        expect(args).toEqual({ p_user: "bidder", p_slug: "team" });
+        return Response.json(true);
+      }
+      if (url.endsWith("/rpc/workspace_impersonation"))
+        return Response.json(args.p_actor === "admin" ? { id, userId: "bidder" } : null);
+      throw Error(url);
+    })
+  );
+  const direct = { authorization: token("aal2") };
+  const base = "/v1/workspaces/team/";
+  for (const path of ["membership", "session", "tracking/bids", "account"]) {
+    const res = await app.request(base + path, { headers: direct }, env);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "workspace_maintenance" });
+  }
+  const denied = await app.request(base + "session", { headers }, env);
+  expect(denied.status).toBe(403);
+  const session = vi.spyOn(WorkspaceAccessService.prototype, "getWorkspaceSession");
+  session.mockResolvedValueOnce({ canAccess: true } as Awaited<
+    ReturnType<WorkspaceAccessService["getWorkspaceSession"]>
+  >);
+  const res = await app.request(
+    base + "session",
+    { headers: { ...headers, authorization: token("aal2") + "admin" } },
+    env
+  );
+  expect(res.status).toBe(200);
+  expect(session).toHaveBeenCalledWith("team", { id: "bidder" });
 });
