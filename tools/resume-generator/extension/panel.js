@@ -1,5 +1,10 @@
-const $ = (id) => document.getElementById(id),
-  base = "http://127.0.0.1:8765";
+const $ = (id) => document.getElementById(id);
+function localOrigin(key) {
+  const match = /^(?:rghs\.([1-9]\d{0,4})\.)?[A-Za-z0-9_-]{43}$/.exec(key);
+  if (!match || Number(match[1]) > 65535)
+    throw Error("Paste the complete pairing key from the local Resume Generator.");
+  return "http://127.0.0.1:" + (match[1] || "8765");
+}
 const fields = ["profile", "company", "title", "url", "jd"];
 const bidUpdates = new Set();
 const portalApi = "https://rghs1-api-prod.rghs1.workers.dev";
@@ -15,18 +20,19 @@ let tabId = null,
   canAttach = false,
   deletionTarget = null,
   epoch = 0;
-async function api(path, options = {}) {
-  const r = await fetch(base + path, {
+async function api(path, options = {}, key = token) {
+  const r = await fetch(localOrigin(key) + path, {
     ...options,
+    redirect: "error",
     headers: {
-      Authorization: "Bearer " + token,
+      Authorization: "Bearer " + key,
       "Content-Type": "application/json",
       ...(options.headers || {})
     }
   });
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
-    if (r.status === 401 && path !== "/api/health") {
+    if (key === token && r.status === 401 && path !== "/api/health") {
       connected = false;
       updateIndicator("connectionIcon", false, "Local generator · Disconnected");
       $("connection").textContent = "Reconnect using the current local pairing key.";
@@ -197,17 +203,25 @@ async function poll(seq, id) {
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
+let pairingAttempt = 0;
 async function connectLocal(event) {
   event?.preventDefault();
-  token = $("key").value.trim();
+  const attempt = ++pairingAttempt;
+  const key = $("key").value.trim();
   try {
-    const h = await (await api("/api/health")).json();
+    const h = await (await api("/api/health", { signal: AbortSignal.timeout(8000) }, key)).json();
+    if (attempt !== pairingAttempt) return;
+    if (h.mode !== "local") throw Error("Unexpected local generator response.");
+    token = key;
     connected = true;
-    await chrome.storage.session.set({ pairing: token });
+    await chrome.storage.session.set({ pairing: key });
+    if (attempt !== pairingAttempt) return;
     $("key").value = "";
-    $("connection").textContent = "Connected · " + h.ai;
+    $("connection").textContent =
+      "Connected · " + h.ai + " · Port " + new URL(localOrigin(key)).port;
     updateIndicator("connectionIcon", true, "Local generator · " + h.ai);
   } catch (e) {
+    if (attempt !== pairingAttempt) return;
     connected = false;
     updateIndicator("connectionIcon", false, "Local generator · Disconnected");
     $("connection").textContent = e.message;

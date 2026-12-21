@@ -3,7 +3,12 @@ const API_ORIGINS = new Set([
   "https://rghs1-api-prod.rghs1.workers.dev",
   "https://rghs1-api-dev.rghs1.workers.dev"
 ]);
-const LOCAL_ORIGIN = "http://127.0.0.1:8765";
+function localOrigin(key) {
+  const match = /^(?:rghs\.([1-9]\d{0,4})\.)?[A-Za-z0-9_-]{43}$/.exec(key);
+  if (!match || Number(match[1]) > 65535)
+    throw Error("Paste the complete pairing key from the local Resume Generator.");
+  return "http://127.0.0.1:" + (match[1] || "8765");
+}
 const pendingLaunches = new Map();
 const tabKey = (tabId) => `jeg-tab-${tabId}`;
 
@@ -176,9 +181,10 @@ async function finishSignIn(message, sender) {
 async function localRequest(pairing, path, input) {
   if (!pairing)
     throw new Error("Pair Eligibility Guard with the local Resume Generator from the toolbar.");
+  const origin = localOrigin(pairing);
   let response;
   try {
-    response = await fetch(LOCAL_ORIGIN + path, {
+    response = await fetch(origin + path, {
       method: input ? "POST" : "GET",
       headers: { authorization: `Bearer ${pairing}`, "content-type": "application/json" },
       body: input ? JSON.stringify(input) : undefined,
@@ -220,7 +226,7 @@ async function handle(message, sender) {
       return { authorized: Boolean(connection), paired: Boolean(localPairing) };
     }
     if (message.type === "JEG_PAIR_LOCAL") {
-      if (typeof message.key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(message.key)) {
+      if (typeof message.key !== "string") {
         throw new Error("Paste the local pairing key shown by the Resume Generator.");
       }
       const health = await localRequest(message.key, "/api/health");
