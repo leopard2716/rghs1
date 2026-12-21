@@ -33,6 +33,9 @@ def update_reviewed_resume(package, job, document, bid_id=None):
         }
         if corrections:
             payload['corrections'] = corrections
+    else:
+        payload['newJob'] = {'company': job['company'], 'jobTitle': job['title'],
+                             'description': job['jd']}
     return call('POST', path, json=payload)
 
 

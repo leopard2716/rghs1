@@ -65,6 +65,13 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
           url: z.string().url().max(4000),
           html: z.string().trim().min(1).max(500000),
           bidId: z.string().uuid().optional(),
+          newJob: z
+            .object({
+              company: z.string().trim().min(1).max(240),
+              jobTitle: z.string().trim().min(1).max(240),
+              description: z.string().trim().min(1).max(50000)
+            })
+            .optional(),
           corrections: z
             .object({
               company: jobDetailCorrection.optional(),

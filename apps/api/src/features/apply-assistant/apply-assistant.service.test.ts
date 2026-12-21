@@ -1400,6 +1400,82 @@ describe("Resume Generator portal handoff", () => {
     member: { id: memberId }
   } as ExtensionContext;
 
+  const standalone = {
+    profileId,
+    url: "https://example.org/jobs/42",
+    html: '<p onclick="bad()">Resume</p>',
+    newJob: { company: "Example", jobTitle: "Engineer", description: "Build APIs" }
+  };
+
+  function standaloneService(history: unknown[] = []) {
+    const tables: Record<string, unknown[]> = {
+      workspaces: [context.workspace],
+      workspace_members: [context.member],
+      workspace_roles: [{ id: "role", key: "bidder" }],
+      workspace_member_roles: [{ role_id: "role" }]
+    };
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "resume_bid_matches") return [];
+      if (name === "resume_profile_history") return history;
+      if (name === "create_reviewed_resume_bid") return sessionId;
+      throw Error(name);
+    });
+    const service = new ApplyAssistantService(
+      {
+        select: async (name: string) => tables[name] ?? [],
+        selectAll: async () => [],
+        rpc
+      } as unknown as SupabaseRestClient,
+      "test-secret"
+    );
+    return { service, rpc };
+  }
+
+  it("creates a pending record with the reviewed resume only when no bid matches", async () => {
+    const { service, rpc } = standaloneService();
+    await expect(
+      service.attachReviewedResume(
+        { ...context, token: { ...context.token, default_job_market_id: null } },
+        standalone
+      )
+    ).resolves.toEqual({ bidId: sessionId });
+    expect(rpc).toHaveBeenCalledWith("create_reviewed_resume_bid", {
+      w: workspaceId,
+      m: memberId,
+      p: profileId,
+      link: standalone.url,
+      market: null,
+      employer: "Example",
+      title: "Engineer",
+      document: "<p>Resume</p>",
+      description: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text: "Build APIs" }] }]
+      }
+    });
+  });
+
+  it("never replaces a missing opened bid", async () => {
+    const { service, rpc } = standaloneService();
+    await expect(
+      service.attachReviewedResume(context, { ...standalone, bidId: sessionId })
+    ).rejects.toThrow(/pending bid/);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks company cooldown before creating a standalone job", async () => {
+    const { service, rpc } = standaloneService([
+      {
+        id: "prior",
+        company: "Example",
+        job_title: "Developer",
+        applied_at: new Date().toISOString()
+      }
+    ]);
+    await expect(service.attachReviewedResume(context, standalone)).rejects.toThrow(/cooldown/);
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
   it("fetches details and profile for a bid owned by the signed-in bidder", async () => {
     const select = vi
       .fn()

@@ -25,12 +25,15 @@ export class ApplicationRulesService {
   }
   async rules(slug: string, user: AuthUser) {
     const context = await this.access.requireContext(slug, user.id);
+    return this.rulesForWorkspace(context.workspace.id);
+  }
+  async rulesForWorkspace(workspaceId: string) {
     const [row] = await this.db.select<{
       cooldown_days: number;
       time_zone: string;
       company_resets?: CompanyReset[];
     }>("workspace_application_rules", "cooldown_days,time_zone,company_resets", {
-      workspace_id: `eq.${context.workspace.id}`
+      workspace_id: `eq.${workspaceId}`
     });
     return row
       ? {

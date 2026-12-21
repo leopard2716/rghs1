@@ -10,7 +10,7 @@ class PortalTests(unittest.TestCase):
     def setUp(self):
         payload = json.dumps({'apiBaseUrl': ORIGIN, 'token': 'test-token'}).encode()
         self.package = 'rghs1-apply.' + base64.urlsafe_b64encode(payload).decode()
-        self.job = {'profile': 'Leo', 'url': 'https://example.org/jobs/42'}
+        self.job = {'profile': 'Leo', 'company': 'Acme', 'title': 'Engineer', 'jd': 'Build APIs', 'url': 'https://example.org/jobs/42'}
         self.context = {'workspace': {'slug': 'big-ben'}, 'profiles': [{'id': 'p', 'name': 'Leo'}]}
 
     @patch('portal.requests.request')
@@ -19,7 +19,8 @@ class PortalTests(unittest.TestCase):
                                Mock(status_code=200, json=lambda: {'bidId': 'b'})]
         self.assertEqual(attach(self.package, self.job, 'document'), {'bidId': 'b'})
         self.assertEqual(request.call_args.kwargs['json'],
-                         {'profileId': 'p', 'url': self.job['url'], 'html': 'document'})
+                         {'profileId': 'p', 'url': self.job['url'], 'html': 'document',
+                          'newJob': {'company': 'Acme', 'jobTitle': 'Engineer', 'description': 'Build APIs'}})
 
     @patch('portal.requests.request')
     def test_ambiguous_profile_never_writes(self, request):
