@@ -6,7 +6,7 @@ Use the Windows launcher and local profile editor below. After generation, downl
 
 After you submit the application on the job site, click **Mark as Applied**. This button appears after Big Ben confirms the resume attachment and records the application on that same bid. The local server and Big Ben API must both support version 0.2.4’s workflow.
 
-If generation returns `deny`, use **Delete record from tracking portal** and confirm the deletion. Big Ben permanently deletes a single pending bid that matches the saved job URL and profile and is assigned to the connected bidder. Bids with other profiles or linked interviews or jobs require review in Big Ben.
+For a job opened directly in Chrome, select your profile, enter the company, title and description, then generate and review the resume. **Attach reviewed resume** uses a matching pending bid or creates one with the saved posting URL and form details. Big Ben uses the token’s default market, falling back to your most used active market and then the US market. Click **Mark as applied** after submitting the application. A denial leaves Big Ben unchanged. Deletion is available only for records opened from Big Ben.
 
 Click **Sign in to Big Ben** in the side panel after starting Chrome. Complete the portal sign-in and MFA if prompted, then confirm the account shown in the portal. The extension keeps that connection for the current browser session, up to 24 hours. The local pairing key connects the separate Windows generator.
 

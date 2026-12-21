@@ -1,3 +1,4 @@
+import { applicationEligibility, type ApplicationRow } from "../tracking/application-eligibility";
 import { isExpiredImport } from "../tracking/application-eligibility";
 import { ApplicationRulesService } from "../tracking/application-rules.service";
 import { CompanyBlacklistService } from "../tracking/company-blacklist.service";
@@ -346,6 +347,7 @@ export class ApplyAssistantService {
       url: string;
       html: string;
       bidId?: string;
+      newJob?: { company: string; jobTitle: string; description: string };
       corrections?: {
         company?: { from: string; to: string };
         jobTitle?: { from: string; to: string };
@@ -361,6 +363,51 @@ export class ApplyAssistantService {
     const rows = await this.supabase.rpc<
       Array<{ id: string; updated_at: string; eligibility_version: string }>
     >("resume_bid_matches", params);
+    if (!rows.length && input.newJob && !input.bidId && !input.corrections) {
+      const { company, jobTitle, description } = input.newJob;
+      const access = await this.access.requireContext(
+        context.workspace.slug,
+        context.member.auth_user_id
+      );
+      this.access.requireAnyRole(access, ["admin", "bidder"]);
+      const document = sanitizeResumeHtml(input.html);
+      await new CompanyBlacklistService(this.supabase).requireAllowed(
+        params.w,
+        company,
+        [params.p],
+        params.link
+      );
+      const [rules, history] = await Promise.all([
+        new ApplicationRulesService(this.supabase).rulesForWorkspace(params.w),
+        this.supabase.rpc<ApplicationRow[]>("resume_profile_history", { w: params.w, p: params.p })
+      ]);
+      const target = { id: crypto.randomUUID(), company, job_title: jobTitle, deleted_at: null };
+      const assignments = [target, ...history].map((row) => ({
+        bid_id: row.id,
+        profile_id: params.p
+      }));
+      if (applicationEligibility(target, history, assignments, rules, new Date()).duplicated)
+        throw apiError(
+          409,
+          "This company is still in the profile’s cooldown period.",
+          "resume_bid_ineligible"
+        );
+      const bidId = await this.supabase.rpc<string | null>("create_reviewed_resume_bid", {
+        ...params,
+        document,
+        market: context.token.default_job_market_id ?? null,
+        employer: company,
+        title: jobTitle,
+        description: richTextFromJobDescription({ jobTitle, jobDescriptionText: description })
+      });
+      if (!bidId)
+        throw apiError(
+          409,
+          "Check the posting URL, profile and existing bids in Big Ben, then retry.",
+          "resume_attach_conflict"
+        );
+      return { bidId };
+    }
     const bid = rows[0];
     if (!bid || rows.length !== 1 || (input.bidId && bid.id !== input.bidId))
       throw apiError(
@@ -1862,7 +1909,7 @@ function escapeHtmlAttribute(value: string): string {
 }
 
 export function richTextFromJobDescription(
-  extractedJob: ExtractedJob,
+  extractedJob: Pick<ExtractedJob, "jobTitle" | "jobDescriptionText"> & Partial<ExtractedJob>,
   sourceHtml?: string
 ): RichTextDocument {
   const lines = sourceHtml

@@ -12,7 +12,6 @@ let tabId = null,
   draft = {},
   token = "",
   connected = false,
-  denied = false,
   canAttach = false,
   deletionTarget = null,
   epoch = 0;
@@ -45,7 +44,6 @@ function formState() {
   for (const k of fields) draft[k] = $(k).value;
 }
 function display() {
-  denied = false;
   canAttach = false;
   deletionTarget = null;
   $("confirmDelete").close();
@@ -177,7 +175,7 @@ async function poll(seq, id) {
       if (j.status === "denied") {
         $("status").textContent = "Ineligible — denied by this profile’s eligibility rules.";
         $("download").hidden = true;
-        denied = true;
+        if (!draft.bidId) $("status").textContent += " Nothing was saved to Big Ben.";
         renderBidActions();
         $("retry").hidden = true;
         return;
@@ -364,13 +362,13 @@ chrome.tabs.onUpdated.addListener((id, change) => {
 })();
 
 function canDeleteBid() {
-  return !draft.deletedBid && !draft.appliedAt && (draft.bidId ? draft.canDeleteOpened : denied);
+  return !draft.deletedBid && !draft.appliedAt && draft.bidId && draft.canDeleteOpened;
 }
 
 function renderBidActions() {
   const busy = bidUpdates.has(tabId);
   const canDelete = canDeleteBid();
-  $("attachment").hidden = !(canAttach || canDelete || draft.deletedBid || denied);
+  $("attachment").hidden = !(canAttach || canDelete || draft.deletedBid);
   $("attach").hidden = !canAttach || !!draft.attached || !!draft.deletedBid;
   $("attach").disabled = busy;
   $("markApplied").hidden =
@@ -414,17 +412,12 @@ async function updateBid(action) {
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
-  if (
-    action === "attach" &&
-    !confirm(
-      "Attach the reviewed resume for " +
-        draft.profile +
-        " to the pending bid for " +
-        draft.company +
-        "?"
-    )
-  )
-    return;
+  if (action === "attach") {
+    const message = bidId
+      ? `Attach the reviewed resume for ${draft.profile} to the pending bid for ${draft.company}?`
+      : `Attach ${draft.profile}’s resume for ${draft.title} at ${draft.company} to Big Ben? If there’s no matching pending bid, Big Ben will create one.`;
+    if (!confirm(message)) return;
+  }
 
   bidUpdates.add(originalTab);
   renderBidActions();
@@ -435,16 +428,13 @@ async function updateBid(action) {
       : "Attaching resume…";
   let failure;
   try {
-    const openedBid = deleting && bidId;
-    const path = openedBid
-      ? "/api/opened-bid/delete"
-      : "/api/jobs/" + job + "/" + (deleting ? "delete-denied" : action);
+    const path = deleting ? "/api/opened-bid/delete" : "/api/jobs/" + job + "/" + action;
     const result = await (
       await api(path, {
         method: "POST",
         body: JSON.stringify({
           package: portalKey,
-          ...(openedBid ? { bidId, url } : { bidId: attached })
+          ...(deleting ? { bidId, url } : { bidId: attached })
         })
       })
     ).json();
