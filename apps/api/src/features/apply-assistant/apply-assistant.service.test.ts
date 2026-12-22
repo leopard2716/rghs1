@@ -1397,6 +1397,7 @@ describe("resume HTML sanitization", () => {
 describe("Resume Generator portal handoff", () => {
   const context = {
     workspace: { id: workspaceId, slug: "big-ben" },
+    token: { default_job_market_id: null },
     member: { id: memberId }
   } as ExtensionContext;
 
@@ -1404,20 +1405,28 @@ describe("Resume Generator portal handoff", () => {
     profileId,
     url: "https://example.org/jobs/42",
     html: '<p onclick="bad()">Resume</p>',
-    newJob: { company: "Example", jobTitle: "Engineer", description: "Build APIs" }
+    newJob: {
+      requestId: sessionId,
+      company: "Example",
+      jobTitle: "Engineer",
+      description: "Build APIs"
+    }
   };
 
-  function standaloneService(history: unknown[] = []) {
+  function standaloneService(history: unknown[] = [], overrides = {}) {
     const tables: Record<string, unknown[]> = {
       workspaces: [context.workspace],
       workspace_members: [context.member],
       workspace_roles: [{ id: "role", key: "bidder" }],
       workspace_member_roles: [{ role_id: "role" }]
     };
-    const rpc = vi.fn(async (name: string) => {
+    tables.tracking_profiles = [{ id: profileId }];
+    const rpc = vi.fn(async (name: string, args: { operation: string }) => {
       if (name === "resume_bid_matches") return [];
-      if (name === "resume_profile_history") return history;
-      if (name === "create_reviewed_resume_bid") return sessionId;
+      if (name === "resume_gate")
+        return args.operation === "read"
+          ? { history, blacklist: [], holds: [], version: "v1", ...overrides }
+          : { status: "confirmed", bidId: sessionId };
       throw Error(name);
     });
     const service = new ApplyAssistantService(
@@ -1431,15 +1440,18 @@ describe("Resume Generator portal handoff", () => {
     return { service, rpc };
   }
 
-  it("creates a pending record with the reviewed resume only when no bid matches", async () => {
+  it("confirms the reviewed application against the checked snapshot", async () => {
     const { service, rpc } = standaloneService();
     await expect(
       service.attachReviewedResume(
         { ...context, token: { ...context.token, default_job_market_id: null } },
         standalone
       )
-    ).resolves.toEqual({ bidId: sessionId });
-    expect(rpc).toHaveBeenCalledWith("create_reviewed_resume_bid", {
+    ).resolves.toEqual({ status: "confirmed", bidId: sessionId });
+    expect(rpc).toHaveBeenCalledWith("resume_gate", {
+      operation: "confirm",
+      expected: "v1",
+      request_id: sessionId,
       w: workspaceId,
       m: memberId,
       p: profileId,
@@ -1472,8 +1484,39 @@ describe("Resume Generator portal handoff", () => {
         applied_at: new Date().toISOString()
       }
     ]);
-    await expect(service.attachReviewedResume(context, standalone)).rejects.toThrow(/cooldown/);
-    expect(rpc).toHaveBeenCalledTimes(2);
+    await expect(service.attachReviewedResume(context, standalone)).rejects.toThrow(/duplicated/);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["blacklisted", { blacklist: [{ company: "Example", profile_id: null }] }],
+    ["duplicated", { opening: { id: "old" } }],
+    [
+      "possible_repeat",
+      {
+        history: [
+          {
+            id: "old",
+            company: "Example",
+            job_title: " engineer ",
+            applied_at: "2020-01-01T00:00:00Z"
+          }
+        ]
+      }
+    ],
+    ["reserved", { holds: [{ sameOpening: true, company: "Other" }] }],
+    ["applicable", {}]
+  ] as const)("checks RGHS history before generation: %s", async (status, data) => {
+    const { service, rpc } = standaloneService([], data);
+    await expect(
+      service.resumeEligibility(context, {
+        ...standalone,
+        ...standalone.newJob,
+        operation: "check",
+        minutes: 30
+      })
+    ).resolves.toMatchObject({ status });
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it("fetches details and profile for a bid owned by the signed-in bidder", async () => {

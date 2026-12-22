@@ -49,16 +49,147 @@ async function save() {
 function formState() {
   for (const k of fields) draft[k] = $(k).value;
 }
+function portalPackage() {
+  return;
+  "rghs1-apply." +
+    btoa(JSON.stringify({ token: account.token, apiBaseUrl: portalApi }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+}
+
+let checkSequence = 0,
+  checking = false,
+  applicable = false,
+  expiryTimer;
+function invalidate() {
+  ++checkSequence;
+  checking = false;
+  applicable = false;
+  $("eligibility").replaceChildren();
+  $("eligibility").removeAttribute("data-state");
+}
+function canFillApplication() {
+  return (
+    !locked &&
+    !draft.deletedBid &&
+    !draft.appliedAt &&
+    (!!draft.bidId || (canAttach && draft.deadline * 1000 > Date.now()))
+  );
+}
+function renderGate() {
+  document.dispatchEvent(new Event("rghs-gate"));
+  const frozen = locked || !!draft.job || !!draft.pending;
+  const manual = !draft.bidId;
+  $("checkEligibility").hidden = !manual || !!draft.job;
+  $("checkEligibility").disabled =
+    frozen ||
+    !connected ||
+    checking ||
+    !["profile", "company", "title", "url"].every((k) => $(k).value.trim());
+  for (const k of ["company", "title"]) $(k).disabled = frozen;
+  $("profile").disabled = frozen || !manual;
+  $("jd").disabled = frozen || (manual && !applicable);
+  $("generate").disabled =
+    $("jd").disabled ||
+    !$("jd").value.trim() ||
+    !connected ||
+    bidUpdates.has(tabId) ||
+    !!draft.deletedBid;
+  $("attach").textContent = manual ? "Confirm application and save bid" : "Attach reviewed resume";
+  clearTimeout(expiryTimer);
+  if (manual && draft.job && draft.deadline && !draft.appliedAt) {
+    const remaining = draft.deadline * 1000 - Date.now();
+    $("eligibility").textContent =
+      remaining > 0
+        ? "Reserved until " + new Date(draft.deadline * 1000).toLocaleTimeString()
+        : "Reservation expired. Recheck before applying.";
+    if (remaining > 0) expiryTimer = setTimeout(renderGate, remaining + 50);
+    else if (canAttach) {
+      $("checkEligibility").hidden = false;
+      $("checkEligibility").disabled = checking || !connected;
+      $("download").disabled = true;
+      $("attach").disabled = true;
+    }
+  }
+}
+$("checkEligibility").onclick = async () => {
+  if ($("checkEligibility").disabled) return;
+  invalidate();
+  const seq = checkSequence,
+    message = $("eligibility");
+  checking = true;
+  formState();
+  draft.idem ??= crypto.randomUUID();
+  const path = draft.job ? "/api/jobs/" + draft.job + "/renew" : "/api/eligibility";
+  const { profile, company, title, url, idem } = draft;
+  renderGate();
+  $("status").textContent = "";
+  message.textContent = "Checking RGHS…";
+  try {
+    const result = await (
+      await api(path, {
+        method: "POST",
+        body: JSON.stringify({ profile, company, title, url, idem, package: portalPackage() })
+      })
+    ).json();
+    if (seq !== checkSequence) return;
+    if (draft.job) {
+      draft.deadline = result.deadline;
+      $("download").disabled = false;
+      await save();
+      return;
+    }
+    applicable = result.status === "applicable";
+    message.dataset.state = applicable ? "allowed" : "blocked";
+    message.textContent =
+      {
+        applicable: "Applicable. Enter the job description.",
+        duplicated: "Duplicate bid. Check the earlier record.",
+        possible_repeat: "Possible repeat. Review the earlier application.",
+        blacklisted: "Blacklisted by RGHS.",
+        reserved: "Another application is reserved for this profile.",
+        invalid_company: "Enter the actual company name.",
+        invalid_url: "Open a specific job posting."
+      }[result.status] || "Eligibility could not be verified.";
+    if (result.match?.id) {
+      const link = document.createElement("a");
+      link.href =
+        "https://rghs1-web-prod.pages.dev/big-ben/bids?bidId=" +
+        encodeURIComponent(result.match.id);
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent =
+        result.match.jobTitle +
+        (result.match.appliedAt
+          ? " · " + new Date(result.match.appliedAt).toLocaleDateString()
+          : " · Pending");
+      message.append(" ", link);
+    }
+  } catch (e) {
+    if (seq === checkSequence) {
+      message.textContent = "";
+      $("status").textContent = e.message;
+    }
+  } finally {
+    if (seq === checkSequence) {
+      checking = false;
+      renderBidActions();
+      if (applicable) $("jd").focus();
+    }
+  }
+};
 function display() {
+  invalidate();
+  $("download").disabled = false;
   canAttach = false;
   deletionTarget = null;
   $("confirmDelete").close();
-  renderBidActions();
   $("bidIdField").hidden = !draft.bidId;
   $("bidId").value = draft.bidId || "";
   for (const k of fields)
     $(k).value = draft[k] ?? (k === "profile" && !locked ? defaultProfile : "");
-  $("profile").disabled = !!draft.bidId || !!draft.job || !!draft.pending;
+  renderBidActions();
   $("download").hidden = true;
   $("retry").hidden = true;
   $("reset").hidden = !draft.job;
@@ -159,6 +290,7 @@ async function load() {
       return;
     }
   }
+  if (!next.bidId && !next.job && next.url !== tab.url) next = {};
   draft = { ...next, memberId: account.memberId };
   if (draft.pending && !draft.job) draft.pending = false;
   if (!draft.bidId && !draft.job && !draft.pending && /^https?:/.test(tab.url || ""))
@@ -260,6 +392,8 @@ $("defaultProfile").onchange = async () => {
     $("profile").value = profile;
     formState();
     delete draft.idem;
+    invalidate();
+    renderGate();
     await save();
   }
   await savingPreference;
@@ -271,7 +405,11 @@ for (const k of fields)
       if (k === "profile" && draft.bidId) return;
       formState();
       if (k === "profile") void saveDefaultProfile(draft.profile);
-      delete draft.idem;
+      if (k !== "jd") {
+        delete draft.idem;
+        invalidate();
+      }
+      renderGate();
       save();
     }
   });
@@ -279,6 +417,8 @@ $("form").onsubmit = async (e) => {
   e.preventDefault();
   if (
     locked ||
+    $("generate").disabled ||
+    (!draft.bidId && !applicable) ||
     !$("profile").value ||
     !connected ||
     draft.job ||
@@ -294,10 +434,14 @@ $("form").onsubmit = async (e) => {
     id = tabId,
     req = { ...draft };
   renderBidActions();
+  const packed = portalPackage();
   await save();
   try {
-    const j = await (await api("/api/jobs", { method: "POST", body: JSON.stringify(req) })).json();
+    const j = await (
+      await api("/api/jobs", { method: "POST", body: JSON.stringify({ ...req, package: packed }) })
+    ).json();
     req.job = j.id;
+    req.deadline = j.deadline;
     req.pending = false;
     await chrome.storage.session.set({ ["tab:" + id]: req });
     if (seq === epoch) {
@@ -310,6 +454,7 @@ $("form").onsubmit = async (e) => {
     await chrome.storage.session.set({ ["tab:" + id]: req });
     if (seq === epoch) {
       draft = req;
+      invalidate();
       $("status").textContent = e.message;
       renderBidActions();
     }
@@ -343,7 +488,17 @@ $("download").onclick = async () => {
 $("retry").onclick = async () => {
   if (locked) return;
   try {
-    await api("/api/jobs/" + draft.job + "/retry", { method: "POST" });
+    const seq = epoch;
+    const result = await (
+      await api("/api/jobs/" + draft.job + "/retry", {
+        method: "POST",
+        body: JSON.stringify({ package: portalPackage() })
+      })
+    ).json();
+    if (seq !== epoch) return;
+    draft.deadline = result.deadline;
+    void save();
+    renderGate();
     $("retry").hidden = true;
     poll(epoch, draft.job);
   } catch (e) {
@@ -355,7 +510,7 @@ $("reset").onclick = async () => {
   if (!confirm("Start a new generation? Existing PDF remains saved locally.")) return;
   delete draft.attached;
   delete draft.appliedAt;
-  if (!draft.bidId) delete draft.deletedBid;
+  if (!draft.bidId) draft = { profile: draft.profile, url: draft.url, memberId: draft.memberId };
   delete draft.job;
   delete draft.idem;
   delete draft.pending;
@@ -391,12 +546,12 @@ function renderBidActions() {
   $("deleteDenied").hidden = !canDelete;
   $("deleteDenied").disabled = busy || !!draft.pending;
   $("reset").disabled = busy;
-  $("generate").disabled =
-    locked || !connected || !!draft.job || !!draft.pending || busy || !!draft.deletedBid;
+  renderGate();
   if (draft.deletedBid) {
     $("receipt").textContent = "Record deleted from Big Ben";
     return;
   }
+  if (draft.appliedAt) $("eligibility").textContent = "";
   $("receipt").textContent = draft.appliedAt
     ? "Marked as applied in Big Ben"
     : draft.attached
@@ -420,16 +575,11 @@ async function updateBid(action) {
     $("receipt").textContent = "Connect the local resume generator first.";
     return;
   }
-  const portalKey =
-    "rghs1-apply." +
-    btoa(JSON.stringify({ token: account.token, apiBaseUrl: portalApi }))
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+  const portalKey = portalPackage();
   if (action === "attach") {
     const message = bidId
       ? `Attach the reviewed resume for ${draft.profile} to the pending bid for ${draft.company}?`
-      : `Attach ${draft.profile}’s resume for ${draft.title} at ${draft.company} to Big Ben? If there’s no matching pending bid, Big Ben will create one.`;
+      : `Have you submitted ${draft.profile}’s application for ${draft.title} at ${draft.company}? This saves the reviewed resume and marks the bid applied.`;
     if (!confirm(message)) return;
   }
 
@@ -456,7 +606,7 @@ async function updateBid(action) {
       ? { deletedBid: result.bidId }
       : marking
         ? { appliedAt: result.appliedAt }
-        : { attached: result.bidId };
+        : { attached: result.bidId, appliedAt: result.appliedAt };
     const key = "tab:" + originalTab;
     const state = (await chrome.storage.session.get(key))[key];
     if (state && state.job === job && state.bidId === bidId)

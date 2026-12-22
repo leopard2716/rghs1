@@ -172,7 +172,8 @@ function updateFieldButtons(state) {
   $("answerFields").hidden = !state.fields.some((field) => !field.manual && !field.filled);
   $("answerFields").disabled = state.busy || !selected.length;
   $("fillFields").hidden = !state.fields.some((field) => field.answer?.trim());
-  $("fillFields").disabled = state.busy || !hasAnswers;
+  $("fillFields").disabled = state.busy || !hasAnswers || !canFillApplication();
+  $("fillGate").hidden = !hasAnswers || canFillApplication();
 }
 
 function renderApplication() {
@@ -188,6 +189,10 @@ function renderApplication() {
 }
 
 document.addEventListener("bigben-tab-ready", renderApplication);
+document.addEventListener("rghs-gate", () => {
+  const state = tabState();
+  if (state) updateFieldButtons(state);
+});
 document.addEventListener("bigben-account-ready", loadPrompt);
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "session" && changes.bigBenAccount) applicationTabs.clear();
@@ -328,6 +333,7 @@ $("answerFields").onclick = () =>
 $("fillFields").onclick = () =>
   fieldRequest(async (state, id) => {
     const navigation = state.navigation;
+    if (!canFillApplication()) return;
     const groups = new Map();
     for (const field of state.fields) {
       if (field.manual || !field.selected || field.filled || !field.answer?.trim()) continue;
