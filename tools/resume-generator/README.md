@@ -76,6 +76,7 @@ The default is private. Add `--share` only if the candidate has authorized link 
 ## Job eligibility checks
 
 The separate Job Eligibility Guard extension pairs with this local generator using the same console pairing key. Keep the generator running in ChatGPT mode and follow the [Eligibility Guard setup](../../apps/job-eligibility-guard/README.md). Eligibility requests use the existing ChatGPT authorization and model, and run separately from the resume queue. Check results are held briefly in local memory.
+
 ## ChatGPT proxy (Windows)
 
 Stop the backend. Run edit-proxy.cmd or open ChatGPT proxy in edit-profiles.cmd.
