@@ -50,12 +50,14 @@ function formState() {
   for (const k of fields) draft[k] = $(k).value;
 }
 function portalPackage() {
-  return;
-  "rghs1-apply." +
+  if (!account?.token) throw Error("Sign in to Big Ben again.");
+  return (
+    "rghs1-apply." +
     btoa(JSON.stringify({ token: account.token, apiBaseUrl: portalApi }))
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
-      .replace(/=+$/, "");
+      .replace(/=+$/, "")
+  );
 }
 
 let checkSequence = 0,
