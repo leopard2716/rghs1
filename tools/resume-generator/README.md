@@ -1,4 +1,4 @@
-# Big Ben Resume Generator 0.4.0
+# Big Ben Resume Generator 0.4.1
 
 ## RGHS eligibility for jobs opened outside Big Ben
 

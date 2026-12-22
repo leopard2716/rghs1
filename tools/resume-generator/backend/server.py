@@ -74,11 +74,18 @@ def validate(p):
                 out[key] = value.strip()
     return out
 
+def portal_package(payload):
+    package = payload.get('package') if isinstance(payload, dict) else None
+    if not isinstance(package, str) or not package:
+        raise ValueError('Big Ben sign-in missing. Update and reload the Resume Generator extension, then sign in again.')
+    return package
+
+
 def authorize_job(payload, job):
     from portal import eligibility
     if os.getenv('RGHS_AI_MODE','demo') == 'demo':
         return None  # Offline test PDFs cannot be attached.
-    result = eligibility(payload['package'], job, reserve=True)
+    result = eligibility(portal_package(payload), job, reserve=True)
     if job.get('bidId'):
         return None
     deadline = datetime.fromisoformat(result['expiresAt'].replace('Z', '+00:00')).timestamp()
@@ -318,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not valid_bid_id(bid_id):
                     return self.reply(400, {'error': 'Invalid Big Ben job ID'})
                 validate_url(payload['url'])
-                return self.reply(200, delete_opened_bid(payload['package'], bid_id, payload['url']))
+                return self.reply(200, delete_opened_bid(portal_package(payload), bid_id, payload['url']))
             attachment = re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/(attach|mark-applied|delete-denied)', self.path)
             if attachment:
                 from portal import attach, delete_denied_bid, mark_applied
@@ -326,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < size <= 32000:
                     return self.reply(413, {'error': 'Invalid token package size'})
                 payload = json.loads(self.rfile.read(size))
-                package = payload['package']
+                package = portal_package(payload)
                 with db() as c:
                     row = c.execute('SELECT * FROM jobs WHERE id=?', (attachment[1],)).fetchone()
                 if attachment[2] == 'delete-denied':
@@ -352,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
                     job=validate({**payload,'jd':'check only'})
                     if job.get('bidId') or not valid_bid_id(job['idem']):
                         raise ValueError('Invalid standalone job.')
-                    return self.reply(200,eligibility(payload['package'],job))
+                    return self.reply(200,eligibility(portal_package(payload),job))
                 job=validate(payload)
                 deadline=authorize_job(payload,job)
                 return self.reply(202,{'id':enqueue(job,deadline),'deadline':deadline})
