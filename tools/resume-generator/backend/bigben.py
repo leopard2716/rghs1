@@ -4,6 +4,12 @@ This adapter is not wired into local preview. Use only against a separate stagin
 from urllib.parse import urlsplit
 import requests
 
+def direct_request(method, url, **kwargs):
+    with requests.Session() as session:
+        session.trust_env = False
+        return session.request(method, url, **kwargs)
+
+
 class BigBenStaging:
     def __init__(self, base, *, slug='big-ben'):
         u=urlsplit(base)
@@ -12,10 +18,10 @@ class BigBenStaging:
             raise ValueError('An explicitly named HTTPS staging host is required')
         self.base=base.rstrip('/'); self.slug=slug
     def exchange(self, code):
-        r=requests.post(f'{self.base}/v1/workspaces/{self.slug}/apply-assistant/token',json={'code':code},timeout=15,allow_redirects=False)
+        r=direct_request('POST', f'{self.base}/v1/workspaces/{self.slug}/apply-assistant/token',json={'code':code},timeout=15,allow_redirects=False)
         r.raise_for_status(); return r.json()['token']
     def context(self, token):
-        r=requests.get(self.base+'/v1/apply-assistant/token-context',headers={'Authorization':'Bearer '+token},timeout=15,allow_redirects=False)
+        r=direct_request('GET', self.base+'/v1/apply-assistant/token-context',headers={'Authorization':'Bearer '+token},timeout=15,allow_redirects=False)
         r.raise_for_status(); data=r.json()
         if data['workspace']['slug']!=self.slug or 'apply_assistant:use' not in data['token']['scopes']:
             raise ValueError('Invalid workspace or extension scope')

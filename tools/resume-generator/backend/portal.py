@@ -2,6 +2,7 @@
 import base64
 import json
 import requests
+from bigben import direct_request
 
 ORIGIN = 'https://rghs1-api-prod.rghs1.workers.dev'
 
@@ -66,7 +67,7 @@ def portal_request(package):
 
     def call(method, path, **kwargs):
         try:
-            response = requests.request(method, ORIGIN + path, headers={'Authorization': 'Bearer ' + token},
+            response = direct_request(method, ORIGIN + path, headers={'Authorization': 'Bearer ' + token},
                                         timeout=25, allow_redirects=False, **kwargs)
         except requests.RequestException as exc:
             raise ValueError('Big Ben is unreachable. Retry when connected.') from exc

@@ -13,7 +13,7 @@ class PortalTests(unittest.TestCase):
         self.job = {'profile': 'Leo', 'company': 'Acme', 'title': 'Engineer', 'jd': 'Build APIs', 'url': 'https://example.org/jobs/42'}
         self.context = {'workspace': {'slug': 'big-ben'}, 'profiles': [{'id': 'p', 'name': 'Leo'}]}
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_attaches_selected_profile_and_original_url(self, request):
         request.side_effect = [Mock(status_code=200, json=lambda: self.context),
                                Mock(status_code=200, json=lambda: {'bidId': 'b'})]
@@ -22,7 +22,7 @@ class PortalTests(unittest.TestCase):
                          {'profileId': 'p', 'url': self.job['url'], 'html': 'document',
                           'newJob': {'company': 'Acme', 'jobTitle': 'Engineer', 'description': 'Build APIs'}})
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_ambiguous_profile_never_writes(self, request):
         self.context['profiles'].append({'id': 'q', 'name': 'LEO'})
         request.return_value = Mock(status_code=200, json=lambda: self.context)
@@ -31,7 +31,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
 
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_marks_the_attached_bid_for_the_selected_profile(self, request):
         request.side_effect = [Mock(status_code=200, json=lambda: self.context),
                                Mock(status_code=200, json=lambda: {'appliedAt': 'now'})]
@@ -41,7 +41,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs['json'],
                          {'bidId': 'b', 'profileId': 'p', 'url': self.job['url'], 'html': 'document'})
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_deletes_using_saved_job_url_and_generation_id(self, request):
         receipt = {'ok': True, 'bidId': 'b'}
         request.side_effect = [Mock(status_code=200, json=lambda: self.context),
@@ -52,7 +52,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs['json'],
                          {'profileId': 'p', 'url': self.job['url'], 'generationId': 'generation'})
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_opened_record_deletion_needs_no_generation_or_profile_lookup(self, request):
         receipt = {'ok': True, 'bidId': 'b'}
         request.return_value = Mock(status_code=200, json=lambda: receipt)
@@ -62,14 +62,14 @@ class PortalTests(unittest.TestCase):
                          ('POST', ORIGIN + '/v1/workspaces/big-ben/apply-assistant/opened-bid/delete'))
         self.assertEqual(request.call_args.kwargs['json'], {'bidId': 'b', 'url': self.job['url']})
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_attachment_preserves_the_opened_bid_id(self, request):
         request.side_effect = [Mock(status_code=200, json=lambda: self.context),
                                Mock(status_code=200, json=lambda: {'bidId': 'b'})]
         attach(self.package, {**self.job, 'bidId': 'b'}, 'document')
         self.assertEqual(request.call_args.kwargs['json']['bidId'], 'b')
 
-    @patch('portal.requests.request')
+    @patch('portal.direct_request')
     def test_attach_sends_only_fields_edited_since_opening_the_bid(self, request):
         request.side_effect = [Mock(status_code=200, json=lambda: self.context),
                                Mock(status_code=200, json=lambda: {'bidId': 'b'})]

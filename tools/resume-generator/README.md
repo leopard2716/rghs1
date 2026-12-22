@@ -76,3 +76,19 @@ The default is private. Add `--share` only if the candidate has authorized link 
 ## Job eligibility checks
 
 The separate Job Eligibility Guard extension pairs with this local generator using the same console pairing key. Keep the generator running in ChatGPT mode and follow the [Eligibility Guard setup](../../apps/job-eligibility-guard/README.md). Eligibility requests use the existing ChatGPT authorization and model, and run separately from the resume queue. Check results are held briefly in local memory.
+## ChatGPT proxy (Windows)
+
+Stop the backend. Run edit-proxy.cmd or open ChatGPT proxy in edit-profiles.cmd.
+Enter the HTTP proxy hostname or IPv4 address and port separately. Enter optional
+Basic credentials as plain text in the fields (no URL encoding). Save and restart
+start-windows.cmd under the same Windows account. Clear proxy and restart to
+restore the original system/environment defaults. If settings cannot be read,
+use edit-proxy.cmd to replace or clear them. Settings are stored in the data
+folder as proxy.dpapi, encrypted for the current Windows user.
+
+All profiles share one HTTP proxy with CONNECT for HTTPS. Only backend
+ChatGPT signing key lookup, token exchange and refresh, model listing and generation (including
+OpenAI API key mode) use the saved proxy. The extension connects directly
+to 127.0.0.1:8765. The BigBen portal and staging client connect directly to their APIs.
+Browser sign-in, Drive and installer downloads retain their normal networking.
+Use a trusted proxy. Do not expose port 8765.
