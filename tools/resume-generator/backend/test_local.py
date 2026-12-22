@@ -14,7 +14,7 @@ class Tests(unittest.TestCase):
         self.p={'profile':'Noah','company':'Example Co','title':'Test Engineer','jd':'Local sample JD','url':'https://example.com/job/1','idem':'test-1'}
     def test_deny_is_terminal_and_skips_render(self):
         server.PROFILES.write_text(json.dumps({'Noah': {'prompt': 'Check eligibility', 'style': 'Simple'}}))
-        job_id = server.enqueue(self.p)
+        job_id = server.enqueue(self.p, deadline=4102444800)
         with patch.dict(os.environ, {'RGHS_AI_MODE': 'chatgpt', 'RGHS_MONITOR': '1', 'OPENAI_MODEL': 'test'}), patch('chatgpt_auth.generate', return_value='  deny\n'), patch.object(server, 'render') as render:
             self.assertTrue(server.run_one())
             self.assertFalse(server.run_one())
@@ -26,6 +26,14 @@ class Tests(unittest.TestCase):
         self.assertFalse(server.public(row)['canAttach'])
         status_file = next((server.DATA / 'ai-monitor' / job_id).glob('*/status.json'))
         self.assertEqual(json.loads(status_file.read_text())['status'], 'denied')
+
+    def test_expired_reservation_stops_worker(self):
+        job = server.enqueue(self.p, deadline=1)
+        with patch.dict(os.environ, RGHS_AI_MODE='chatgpt'), patch.object(server, 'generate') as generate:
+            server.run_one()
+            generate.assert_not_called()
+        with server.db() as c:
+            self.assertIn('expired', c.execute('SELECT error FROM jobs WHERE id=?',(job,)).fetchone()[0])
 
     def test_queue_idempotency(self):
         i=server.enqueue(self.p);self.assertEqual(i,server.enqueue(self.p))

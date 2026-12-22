@@ -35,7 +35,7 @@ def update_reviewed_resume(package, job, document, bid_id=None):
         if corrections:
             payload['corrections'] = corrections
     else:
-        payload['newJob'] = {'company': job['company'], 'jobTitle': job['title'],
+        payload['newJob'] = {'requestId': job['idem'], 'company': job['company'], 'jobTitle': job['title'],
                              'description': job['jd']}
     return call('POST', path, json=payload)
 
@@ -95,3 +95,25 @@ def connect(package, job):
     if len(profiles) != 1:
         raise ValueError('The local profile must match exactly one Big Ben profile name.')
     return call, profiles[0]['id']
+
+
+def eligibility(package, job, reserve=False):
+    import os
+    call, profile_id = connect(package, job)
+    path = '/v1/workspaces/big-ben/apply-assistant/'
+    if job.get('bidId'):
+        bid = call('GET', path + 'opened-bid/' + job['bidId'])
+        if (bid['url'] != job['url'] or bid['profile'].strip().casefold() != job['profile'].casefold()
+                or not bid['canDeleteOpened']):
+            raise ValueError('Reopen the pending bid in Big Ben.')
+        return {'status': 'applicable'}
+    result = call('POST', path + 'resume-eligibility', json={
+        'profileId': profile_id, 'company': job['company'], 'jobTitle': job['title'],
+        'url': job['url'], 'requestId': job['idem'], 'operation': 'reserve' if reserve else 'check',
+        'minutes': int(os.getenv('RGHS_RESERVATION_MINUTES', '30'))
+    })
+    if not isinstance(result, dict) or not isinstance(result.get('status'), str):
+        raise ValueError('Invalid eligibility response. Retry the check.')
+    if reserve and result['status'] != 'applicable':
+        raise ValueError('RGHS blocked generation: ' + result['status'].replace('_', ' ') + '. Check eligibility again.')
+    return result

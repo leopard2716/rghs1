@@ -1,5 +1,15 @@
-import { companyResetKey, type CompanyReset, companyEligibilityKeys } from "@rghs1/domain";
-import { CompanyBlacklistService, blacklistMatches } from "./company-blacklist.service";
+import {
+  companyNamesMatch,
+  isUnknownCompanyName,
+  companyResetKey,
+  type CompanyReset,
+  companyEligibilityKeys
+} from "@rghs1/domain";
+import {
+  type BlacklistEntry,
+  CompanyBlacklistService,
+  blacklistMatches
+} from "./company-blacklist.service";
 import type { AuthUser } from "../../auth/auth.types";
 import { apiError } from "../../errors";
 import type { SupabaseRestClient } from "../../infrastructure/supabase-rest.client";
@@ -18,10 +28,75 @@ function titleKey(title: string) {
   return title.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
 }
 
+function repeatedTitle(
+  matches: ReturnType<typeof applicationEligibility>["matches"],
+  title: string
+) {
+  return matches.find((match) => match.appliedAt && titleKey(match.jobTitle) === titleKey(title));
+}
+
 export class ApplicationRulesService {
   private access: TrackingAccessService;
   constructor(private db: SupabaseRestClient) {
     this.access = new TrackingAccessService(db);
+  }
+  async standalone(
+    params: {
+      w: string;
+      p: string;
+      m: string;
+      link: string;
+      employer: string;
+      title: string;
+      request_id: string;
+    },
+    operation: "check" | "reserve" | "confirm",
+    extra: Record<string, unknown> = {}
+  ) {
+    const { p, employer: company, title: job_title, link } = params;
+    if (isUnknownCompanyName(company)) return { status: "invalid_company" };
+    const data = await this.db.rpc<{
+      status?: string;
+      version: string;
+      history: ApplicationRow[];
+      blacklist: BlacklistEntry[];
+      opening?: { id: string; jobTitle: string; appliedAt: string | null };
+      holds: Array<{ company: string; sameOpening: boolean }>;
+      rules?: { cooldown_days: number; time_zone: string; company_resets?: CompanyReset[] };
+    }>("resume_gate", { ...params, operation: "read" });
+    if (data.status) return data;
+    if (blacklistMatches(data.blacklist, company, [p], link).length)
+      return { status: "blacklisted" };
+    if (data.opening) return { status: "duplicated", match: data.opening };
+    const target = { id: crypto.randomUUID(), company, job_title, deleted_at: null };
+    const rules = data.rules
+      ? {
+          cooldownDays: data.rules.cooldown_days,
+          timeZone: data.rules.time_zone,
+          companyResets: data.rules.company_resets ?? []
+        }
+      : defaultApplicationRules;
+    const result = applicationEligibility(
+      target,
+      data.history,
+      [target, ...data.history].map((row) => ({ bid_id: row.id, profile_id: p })),
+      rules,
+      new Date()
+    );
+    const prior =
+      result.matches.find((match) => match.blocks) ?? repeatedTitle(result.matches, job_title);
+    if (prior)
+      return {
+        status: result.duplicated ? "duplicated" : "possible_repeat",
+        match: { id: prior.id, jobTitle: prior.jobTitle, appliedAt: prior.appliedAt }
+      };
+    if (data.holds.some((h) => h.sameOpening || companyNamesMatch(h.company, company)))
+      return { status: "reserved" };
+    if (operation === "check") return { status: "applicable" };
+    return this.db.rpc<{ status: string; bidId?: string; appliedAt?: string; expiresAt?: string }>(
+      "resume_gate",
+      { ...params, ...extra, operation, expected: data.version }
+    );
   }
   async rules(slug: string, user: AuthUser) {
     const context = await this.access.requireContext(slug, user.id);
@@ -230,11 +305,7 @@ export class ApplicationRulesService {
         const profileIds = profilesByBid.get(row.id)!;
         const opening = openings.get(row.id);
         const possibleRepeat =
-          !row.applied_at &&
-          !opening &&
-          result.matches.some(
-            (match) => match.appliedAt && titleKey(match.jobTitle) === titleKey(row.job_title)
-          );
+          !row.applied_at && !opening && !!repeatedTitle(result.matches, row.job_title);
         const matches = blacklistMatches(blacklist, row.company, profileIds, row.job_link);
         return {
           bidId: row.id,

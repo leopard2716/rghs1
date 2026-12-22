@@ -1,4 +1,4 @@
-"""Local-only first release. No BigBen mutations or external sharing."""
+"""Local resume queue with authenticated Big Ben eligibility and review."""
 import errno, socket
 import filecmp, shutil
 import os, json, sqlite3, secrets, threading, time, uuid, hashlib, hmac, re, html
@@ -33,6 +33,7 @@ def init():
     with db() as c:
         c.execute('PRAGMA journal_mode=WAL')
         c.execute('''CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, idem TEXT UNIQUE NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, html TEXT, pdf TEXT, error TEXT, created TEXT NOT NULL)''')
+        c.execute('CREATE TABLE IF NOT EXISTS reservations(job_id TEXT PRIMARY KEY, deadline REAL NOT NULL)')
         if 'provider' not in [row['name'] for row in c.execute('PRAGMA table_info(jobs)')]:
             c.execute('ALTER TABLE jobs ADD COLUMN provider TEXT')
         c.execute("UPDATE jobs SET status='queued' WHERE status IN ('generating','rendering')")
@@ -73,12 +74,27 @@ def validate(p):
                 out[key] = value.strip()
     return out
 
-def enqueue(p):
+def authorize_job(payload, job):
+    from portal import eligibility
+    if os.getenv('RGHS_AI_MODE','demo') == 'demo':
+        return None  # Offline test PDFs cannot be attached.
+    result = eligibility(payload['package'], job, reserve=True)
+    if job.get('bidId'):
+        return None
+    deadline = datetime.fromisoformat(result['expiresAt'].replace('Z', '+00:00')).timestamp()
+    if deadline <= time.time():
+        raise ValueError('Reservation expired. Check eligibility again.')
+    return deadline
+
+
+def enqueue(p, deadline=None):
     p=validate(p); data=json.dumps(p,sort_keys=True); i=str(uuid.uuid4())
     with db() as c:
         c.execute('INSERT OR IGNORE INTO jobs(id,idem,payload,status,created) VALUES(?,?,?,?,?)',(i,p['idem'],data,'queued',datetime.now(ZoneInfo('America/Chicago')).isoformat()))
         row=c.execute('SELECT * FROM jobs WHERE idem=?',(p['idem'],)).fetchone()
         if row['payload']!=data: raise ValueError('Request ID already used for different data')
+        if deadline:
+            c.execute('INSERT OR REPLACE INTO reservations VALUES (?,?)', (row['id'],deadline))
         return row['id']
 
 def safe_component(s):
@@ -203,6 +219,11 @@ def run_one():
         c.execute("UPDATE jobs SET status='generating',error=NULL WHERE id=?",(row['id'],))
     i=row['id']; p=json.loads(row['payload']); monitor=None
     try:
+        if not p.get('bidId') and os.getenv('RGHS_AI_MODE','demo') != 'demo':
+            with db() as c:
+                lease = c.execute('SELECT deadline FROM reservations WHERE job_id=?', (i,)).fetchone()
+            if not lease or lease['deadline'] <= time.time():
+                raise ValueError('Reservation expired. Retry to recheck RGHS.')
         if os.getenv('RGHS_MONITOR')=='1' and os.getenv('RGHS_AI_MODE')=='chatgpt' and not row['html']:
             from ai_monitor import Monitor
             monitor=Monitor(DATA,i,p)
@@ -322,14 +343,36 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(400, {'error': 'Attach the reviewed resume first.'})
                     return self.reply(200, mark_applied(package, job, row['html'], bid_id))
                 return self.reply(200, attach(package, job, row['html']))
-            if self.path=='/api/jobs':
+            if self.path in ('/api/jobs','/api/eligibility'):
+                from portal import eligibility
                 n=int(self.headers.get('Content-Length','0'))
                 if not 0<n<=250000:return self.reply(413,{'error':'Invalid body size'})
-                i=enqueue(json.loads(self.rfile.read(n)));return self.reply(202,{'id':i})
-            m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/retry',self.path)
+                payload=json.loads(self.rfile.read(n))
+                if self.path=='/api/eligibility':
+                    job=validate({**payload,'jd':'check only'})
+                    if job.get('bidId') or not valid_bid_id(job['idem']):
+                        raise ValueError('Invalid standalone job.')
+                    return self.reply(200,eligibility(payload['package'],job))
+                job=validate(payload)
+                deadline=authorize_job(payload,job)
+                return self.reply(202,{'id':enqueue(job,deadline),'deadline':deadline})
+            m=re.fullmatch(r'/api/jobs/([0-9a-f-]{36})/(retry|renew)',self.path)
             if m:
-                with db() as c:cur=c.execute("UPDATE jobs SET status='queued',error=NULL WHERE id=? AND status='failed'",(m[1],));changed=cur.rowcount
-                return self.reply(202 if changed else 409,{'retried':bool(changed)})
+                n=int(self.headers.get('Content-Length','0'))
+                if not 0<n<=32000:return self.reply(413,{'error':'Invalid token package size'})
+                payload=json.loads(self.rfile.read(n))
+                retry=m[2]=='retry'
+                with db() as c:
+                    row=c.execute('SELECT * FROM jobs WHERE id=? AND status=?',
+                                  (m[1],'failed' if retry else 'completed')).fetchone()
+                if not row:return self.reply(409,{'error':'Job unavailable'})
+                deadline=authorize_job(payload,json.loads(row['payload']))
+                with db() as c:
+                    if deadline:
+                        c.execute('INSERT OR REPLACE INTO reservations VALUES (?,?)',(m[1],deadline))
+                    if retry:
+                        c.execute("UPDATE jobs SET status='queued',error=NULL WHERE id=? AND status='failed'",(m[1],))
+                return self.reply(200,{'deadline':deadline})
             self.reply(404,{'error':'Not found'})
         except (ValueError,TypeError,KeyError) as e:self.reply(400,{'error':str(e)})
 

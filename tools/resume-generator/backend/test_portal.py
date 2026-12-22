@@ -3,15 +3,27 @@ import json
 import unittest
 from unittest.mock import Mock, patch
 
-from portal import ORIGIN, attach, delete_denied_bid, delete_opened_bid, mark_applied
+from portal import eligibility, ORIGIN, attach, delete_denied_bid, delete_opened_bid, mark_applied
 
 
 class PortalTests(unittest.TestCase):
     def setUp(self):
         payload = json.dumps({'apiBaseUrl': ORIGIN, 'token': 'test-token'}).encode()
         self.package = 'rghs1-apply.' + base64.urlsafe_b64encode(payload).decode()
-        self.job = {'profile': 'Leo', 'company': 'Acme', 'title': 'Engineer', 'jd': 'Build APIs', 'url': 'https://example.org/jobs/42'}
+        self.job = {'idem':'test', 'profile': 'Leo', 'company': 'Acme', 'title': 'Engineer', 'jd': 'Build APIs', 'url': 'https://example.org/jobs/42'}
         self.context = {'workspace': {'slug': 'big-ben'}, 'profiles': [{'id': 'p', 'name': 'Leo'}]}
+
+    @patch('portal.direct_request')
+    def test_rghs_gate(self, request):
+        for status in ('blacklisted', 'duplicated', 'possible_repeat', 'reserved', 'unknown'):
+            request.side_effect = [Mock(status_code=200, json=lambda: self.context),
+                                   Mock(status_code=200, json=lambda: {'status': status})]
+            with self.assertRaises(ValueError):
+                eligibility(self.package, self.job, reserve=True)
+            body = request.call_args.kwargs['json']
+            self.assertEqual(body['operation'], 'reserve')
+            self.assertEqual(body['profileId'], 'p')
+            self.assertNotIn('jd', body)
 
     @patch('portal.direct_request')
     def test_attaches_selected_profile_and_original_url(self, request):
@@ -20,7 +32,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(attach(self.package, self.job, 'document'), {'bidId': 'b'})
         self.assertEqual(request.call_args.kwargs['json'],
                          {'profileId': 'p', 'url': self.job['url'], 'html': 'document',
-                          'newJob': {'company': 'Acme', 'jobTitle': 'Engineer', 'description': 'Build APIs'}})
+                          'newJob': {'requestId':'test', 'company': 'Acme', 'jobTitle': 'Engineer', 'description': 'Build APIs'}})
 
     @patch('portal.direct_request')
     def test_ambiguous_profile_never_writes(self, request):

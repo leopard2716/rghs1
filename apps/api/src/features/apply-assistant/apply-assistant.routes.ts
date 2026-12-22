@@ -56,6 +56,31 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
     }
   });
 
+  app.post("/v1/workspaces/:slug/apply-assistant/resume-eligibility", async (c) => {
+    try {
+      const { service, extension } = await extensionContext(c, "application:create");
+      const input = await parseRequiredJson(
+        c,
+        z.object({
+          profileId: z.string().uuid(),
+          url: z
+            .string()
+            .url()
+            .max(4000)
+            .regex(/^https?:\/\//i),
+          company: z.string().trim().min(1).max(240),
+          jobTitle: z.string().trim().min(1).max(240),
+          requestId: z.string().uuid(),
+          operation: z.enum(["check", "reserve"]),
+          minutes: z.number().int().min(1).max(120).default(30)
+        })
+      );
+      return c.json(await service.resumeEligibility(extension, input));
+    } catch (error) {
+      return applyAssistantError(c, error);
+    }
+  });
+
   app.post("/v1/workspaces/:slug/apply-assistant/reviewed-resume", async (c) => {
     try {
       const { service, extension } = await extensionContext(c, "application:create");
@@ -68,6 +93,7 @@ export function registerApplyAssistantRoutes(app: ApiApp): void {
           bidId: z.string().uuid().optional(),
           newJob: z
             .object({
+              requestId: z.string().uuid(),
               company: z.string().trim().min(1).max(240),
               jobTitle: z.string().trim().min(1).max(240),
               description: z.string().trim().min(1).max(50000)

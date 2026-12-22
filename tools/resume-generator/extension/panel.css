@@ -389,3 +389,17 @@ main h2 {
 .field-answer .question-details {
   margin: 4px 0;
 }
+
+#eligibility:empty {
+  display: none;
+}
+#eligibility[data-state="allowed"] {
+  color: #166534;
+}
+#eligibility[data-state="blocked"] {
+  color: #991b1b;
+}
+#jd:disabled {
+  background: #e2e8f0;
+  cursor: not-allowed;
+}

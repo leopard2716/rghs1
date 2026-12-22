@@ -69,8 +69,16 @@
           ><label>Job title<input id="title" maxlength="240" required /></label
           ><label id="bidIdField" hidden>Big Ben job ID<input id="bidId" readonly /></label
           ><label>Job URL<input id="url" type="url" readonly required /></label
-          ><label
-            >Job description<textarea id="jd" rows="9" maxlength="50000" required></textarea></label
+          ><button id="checkEligibility" type="button" disabled>Check eligibility</button>
+          <p id="eligibility" role="status"></p>
+          <label
+            >Job description<textarea
+              disabled
+              id="jd"
+              rows="9"
+              maxlength="50000"
+              required
+            ></textarea></label
           ><button id="generate" type="submit" disabled>Generate resume</button>
         </form>
         <p id="status" role="status"></p>
@@ -101,6 +109,9 @@
           </button>
           <button id="fillFields" type="button" hidden>Fill reviewed answers</button>
         </div>
+        <p id="fillGate" hidden>
+          Generate an eligible resume with an active reservation before filling answers.
+        </p>
         <section class="chat-section" aria-labelledby="chatHeading">
           <div class="section-heading">
             <h2 id="chatHeading">Chat</h2>
