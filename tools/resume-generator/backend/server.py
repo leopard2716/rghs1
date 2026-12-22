@@ -148,6 +148,7 @@ def generate(p, monitor=None):
         return '<!doctype html><html><head><meta charset="utf-8"><style>body{font:14px Arial;margin:40px;color:#222}h1{font-size:22px}aside{border:2px solid #555;padding:12px}</style></head><body><aside>TEST DOCUMENT — NOT A RESUME — DO NOT SUBMIT</aside><h1>'+html.escape(p['profile'])+'</h1><p>'+html.escape(p['company'])+' — '+html.escape(p['title'])+'</p><p>Local PDF pipeline test. No candidate credentials generated.</p></body></html>'
     if os.getenv('RGHS_AI_MODE') not in ('api','chatgpt'): raise RuntimeError('Unsupported AI mode')
     import requests
+    from proxy_settings import chatgpt_proxies
     profile=json.loads(PROFILES.read_text(encoding='utf-8'))[p['profile']]
     if not profile.get('prompt','').strip() or not profile.get('style','').strip(): raise RuntimeError('Configure genuine candidate facts and style first')
     model=os.environ['OPENAI_MODEL']
@@ -158,7 +159,7 @@ def generate(p, monitor=None):
         out=chatgpt_auth.generate(instructions,payload,model,monitor)
     else:
         key=os.environ['OPENAI_API_KEY']
-        r=requests.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+key},json={'model':model,'instructions':instructions,'input':json.dumps(payload),'store':False},timeout=180,allow_redirects=False)
+        r=requests.post('https://api.openai.com/v1/responses',headers={'Authorization':'Bearer '+key},json={'model':model,'instructions':instructions,'input':json.dumps(payload),'store':False},timeout=180,proxies=chatgpt_proxies(),allow_redirects=False)
         if r.status_code!=200: raise RuntimeError('AI provider HTTP '+str(r.status_code))
         b=r.json(); out=''.join(t.get('text','') for x in b.get('output',[]) if x.get('type')=='message' for t in x.get('content',[]) if t.get('type')=='output_text')
     if out.strip().casefold() == 'deny':

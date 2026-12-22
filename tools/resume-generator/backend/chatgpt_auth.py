@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit, parse_qs
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import requests
+from proxy_settings import chatgpt_proxies
 from threading import Lock
 
 ISSUER='https://auth.openai.com'; RESOURCE='https://api.openai.com/v1'
@@ -36,7 +37,7 @@ def host_id():
     return json.loads(HOST.read_text(encoding='utf-8'))['id']
 
 def token_request(params):
-    r=requests.post(TOKEN,data={**params,'resource':RESOURCE},timeout=30,allow_redirects=False)
+    r=requests.post(TOKEN,data={**params,'resource':RESOURCE},timeout=30,proxies=chatgpt_proxies(),allow_redirects=False)
     if r.status_code!=200:
         import re
         details=[]
@@ -57,7 +58,12 @@ def verify_id(raw,client,nonce):
     import jwt
     header=jwt.get_unverified_header(raw)
     if header.get('alg')!='RS256' or not header.get('kid'):raise RuntimeError('Invalid identity signing header')
-    jwks=jwt.PyJWKClient(ISSUER+'/.well-known/jwks.json',timeout=10)
+    class OpenAIKeys(jwt.PyJWKClient):
+        def fetch_data(self):
+            response = requests.get(self.uri, proxies=chatgpt_proxies(), timeout=10, allow_redirects=False)
+            response.raise_for_status()
+            return response.json()
+    jwks = OpenAIKeys(ISSUER+'/.well-known/jwks.json', cache_jwk_set=False)
     result=jwt.decode(raw,jwks.get_signing_key_from_jwt(raw).key,algorithms=['RS256'],issuer=ISSUER,audience=client,options={'require':['iss','aud','exp','iat','sub','nonce']},leeway=5)
     if not secrets.compare_digest(result['nonce'],nonce) or not isinstance(result['sub'],str) or not result['sub']:raise RuntimeError('Invalid identity nonce or subject')
     return result
@@ -103,7 +109,7 @@ def access_token():
         return data['access_token']
 
 def models():
-    r=requests.get(RESOURCE+'/models',headers={'Authorization':'Bearer '+access_token()},timeout=30,allow_redirects=False)
+    r=requests.get(RESOURCE+'/models',headers={'Authorization':'Bearer '+access_token()},timeout=30,proxies=chatgpt_proxies(),allow_redirects=False)
     if r.status_code!=200:raise RuntimeError('Model listing HTTP '+str(r.status_code))
     return [m for m in r.json().get('models',[]) if m.get('visibility')=='list']
 
@@ -136,7 +142,7 @@ def generate(instructions,payload,model,monitor=None):
 def stream_response(body, bearer, monitor=None):
     headers={'Authorization':'Bearer '+bearer,'Accept':'text/event-stream'}
     if monitor: monitor.request(body)
-    with requests.post(RESOURCE+'/responses',headers=headers,json=body,timeout=(15,180),stream=True,allow_redirects=False) as r:
+    with requests.post(RESOURCE+'/responses',headers=headers,json=body,timeout=(15,180),stream=True,proxies=chatgpt_proxies(),allow_redirects=False) as r:
         if monitor: monitor.http(r.status_code)
         if r.status_code!=200:raise RuntimeError('ChatGPT plan inference HTTP '+str(r.status_code))
         r.encoding='utf-8';return collect_sse(r.iter_lines(decode_unicode=True),monitor)

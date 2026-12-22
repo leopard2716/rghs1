@@ -29,4 +29,6 @@ def switch(event=None):
     capture();current=selected.get();display()
 def save():
     capture();tmp=PROFILES.with_suffix('.tmp');tmp.write_text(json.dumps(data,indent=2,ensure_ascii=False),encoding='utf-8');os.replace(tmp,PROFILES);messagebox.showinfo('Saved','Profile settings saved locally.')
+from proxy_editor import edit
+ttk.Button(frm,text="ChatGPT proxy…",command=lambda: edit(root)).pack(side="left")
 combo.bind('<<ComboboxSelected>>',switch);ttk.Button(frm,text='Save profiles',command=save).pack(anchor='e');display();root.mainloop()
